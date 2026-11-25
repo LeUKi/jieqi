@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>全乱揭棋</title>
+<style>
+/* 手机优先。顶上一条：大厅里是标题，看一桌时是“‹ 全厅”；右边是奖池。下面一行是最新动态。
+   看一桌时，底下是这一桌的卡片和按钮；在大厅时，底下是一排按钮，右边是缩放。
+   宽屏（≥720px）时卡片挪到右下角，棋盘让到左边，动态多显示两条。
+   白模场景只有浅色一种样子，这里故意不做深色。 */
+:root{
+  --bg:#e4e7eb; --card:#ffffff; --ink:#22262b; --ink-2:#5a6069; --mute:#8d939b; --soft:#f0f2f4;
+  --red:#d0453a; --blue:#3b7be0; --amber:#e8930c; --jade:#3f8a5f;
+  --shadow:0 6px 22px rgba(28,38,52,.12),0 1px 3px rgba(28,38,52,.08);
+  --font:"Noto Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --gl:max(12px,env(safe-area-inset-left,0px)); --gr:max(12px,env(safe-area-inset-right,0px));
+  color-scheme:light;
+}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#stage{position:fixed;inset:0;touch-action:none}
+#stage canvas{display:block;width:100%;height:100%;outline:none}
+.card{background:var(--card);border-radius:16px;box-shadow:var(--shadow)}
+/* 一套按钮：都是胶囊形、至少 44 高、粗字，按下去往下沉 1 像素。
+   主按钮（深色实心）= 现在该做的那一件，一屏最多一个：入座对局、采用、抢座。
+   次按钮：浮在场景上是白底带阴影（‹ 全厅、⋯、奖池），放在卡片里是浅灰底（收回、接着下）。
+   危险：起身离开是红字浅红底，确认时红色实心。
+   消息不是按钮：动态、提示一律小圆角、不带阴影、细一点的字，点不动。 */
+button{font:inherit;font-size:14px;font-weight:700;color:var(--ink);background:var(--card);border:0;border-radius:999px;min-height:40px;padding:0 16px;cursor:pointer;box-shadow:var(--shadow);white-space:nowrap;touch-action:manipulation}
+button:hover{background:#f5f6f8}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--ink);color:#fff}
+button.primary:hover{background:#3a4048}
+
+.top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 10px) var(--gr) 0 var(--gl);pointer-events:none}
+.top > *{pointer-events:auto}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;height:48px;padding:0 14px 0 6px;flex:0 1 auto}
+.mark{flex:none;width:36px;height:36px;border-radius:50%;background:#fbfaf7;box-shadow:inset 0 0 0 3px var(--red),0 2px 0 #d9d7d1;display:grid;place-items:center;color:var(--red);font-weight:900;font-size:17px}
+.brand-text{min-width:0}
+h1{margin:0;font-size:16px;font-weight:900;line-height:1.2;white-space:nowrap}
+.brand p{margin:1px 0 0;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.back{height:48px;padding:0 18px 0 14px;font-size:15px}
+.spacer{flex:1}
+/* 起身：放在离棋盘、离拇指都远的左上角，红字，点了还要再确认一次 */
+.back.leave{color:var(--red);background:#fff4f2;box-shadow:inset 0 0 0 1.5px rgba(208,69,58,.38),var(--shadow);padding:0 18px}
+.back.leave:hover{background:#ffe9e5}
+.ask{position:fixed;z-index:6;left:var(--gl);top:calc(env(safe-area-inset-top,0px) + 66px);width:min(330px,calc(100% - 86px));box-sizing:border-box;padding:14px 14px 12px}
+.ask p{margin:0;font-size:13.5px;line-height:1.6;color:var(--ink-2)}
+.ask p b{display:block;font-size:16px;color:var(--ink);margin-bottom:2px}
+.ask-acts{display:flex;gap:8px;margin-top:12px}
+.ask-acts button{flex:1;min-height:44px}
+button.danger{background:var(--red);color:#fff}
+button.danger:hover{background:#b93a30}
+.pool{display:flex;align-items:center;gap:9px;height:48px;padding:0 14px 0 9px;flex:none;text-align:left}
+.pool svg{flex:none;display:block}
+.pool b{display:block;font-size:17px;font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums}
+.pool small{display:block;font-size:11.5px;font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums}
+
+.feed{position:fixed;left:var(--gl);right:calc(var(--gr) + 58px);top:calc(env(safe-area-inset-top,0px) + 66px);margin:0;padding:0;list-style:none;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
+.feed li{max-width:100%;box-sizing:border-box;font-size:12.5px;font-weight:500;line-height:20px;padding:3px 10px;background:rgba(255,255,255,.86);border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.feed li.hot{box-shadow:inset 3px 0 0 var(--amber)}
+.feed li.me{box-shadow:inset 3px 0 0 var(--blue)}
+.feed li.out{opacity:0;transform:translateY(-6px)}
+.feed li:nth-child(n+2){display:none}
+
+/* 看一桌时：顶上是 ‹ 全厅、桌名、奖池；底下一个停靠条：上面一排行棋方案，下面是状态和按钮。
+   走子记录、说明、演示收在 ⋯ 里，点开时盖在棋盘上，不挪棋盘。棋盘尽量大。 */
+.tnav{display:flex;align-items:center;height:36px;padding:0 12px;min-width:0;flex:0 1 auto;background:rgba(255,255,255,.86);border-radius:6px}
+.tnav h2{margin:0;font-size:15px;font-weight:900;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* 规则：右上角固定，两个视角都在这 */
+.rulesbtn{display:flex;align-items:center;gap:7px;height:48px;padding:0 16px 0 10px;flex:none}
+.rulesbtn .q{width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:14px;font-weight:900;line-height:1}
+.rulesbtn[aria-expanded="true"]{background:var(--ink);color:#fff}
+.rulesbtn[aria-expanded="true"] .q{background:#fff;color:var(--ink)}
+body.tm .rulesbtn{height:44px}
+.rules{position:fixed;z-index:6;right:var(--gr);top:calc(env(safe-area-inset-top,0px) + 66px);width:min(380px,calc(100% - 24px));max-height:calc(100% - 150px);overflow-y:auto;box-sizing:border-box;padding:12px 16px 16px;font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.rules-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.rules h3{margin:0;font-size:15px;font-weight:900;color:var(--ink)}
+.rules h3.demo-h{margin-top:14px;font-size:13px}
+.rules b{color:var(--ink)}
+.rules p{margin:6px 0 0}
+.rules details{margin-top:8px}
+.rules summary{cursor:pointer;font-weight:900;color:var(--ink);padding:4px 0}
+.rules .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.rules .actions button{min-height:40px;font-size:13px;color:var(--amber)}
+.rules-head button.icon{width:36px;min-height:36px;font-size:20px}
+button.icon{width:40px;padding:0;font-size:21px;line-height:1;flex:none;box-shadow:none;background:var(--soft)}
+button.icon:hover{background:#e6e9ed}
+.tnav button.icon{background:transparent;width:36px;min-height:44px}
+.tnav button.icon:hover{background:var(--soft)}
+/* 停靠条在远近档位、转向按钮之上：手机上走子记录盖在棋盘上时，不被它们压住 */
+.dock{position:fixed;z-index:4;left:var(--gl);right:var(--gr);bottom:calc(env(safe-area-inset-bottom,0px) + 10px);display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.dock > *{pointer-events:auto}
+.props{position:relative;display:flex;gap:10px;align-items:center;min-height:82px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 4px;scrollbar-width:none;padding:3px 4px;margin:-3px -4px;pointer-events:none}
+.props::-webkit-scrollbar{display:none}
+.props > *{pointer-events:auto}
+/* 还没人劝时，这一行写一句现在能做什么 */
+.props .hint{max-width:100%;box-sizing:border-box;font-size:13px;font-weight:500;line-height:20px;color:var(--ink-2);background:rgba(255,255,255,.86);padding:5px 10px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.pcard{flex:none;display:flex;align-items:stretch;background:var(--card);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;scroll-snap-align:start;--pi:#6b7280;max-width:calc(100vw - 32px)}
+/* 选中：整张卡片一层浅底、描一圈（描边画在最上面，不被里面的按钮盖住） */
+.pcard.sel{background:color-mix(in srgb,var(--pi) 7%,#fff);outline:2.5px solid var(--pi);outline-offset:-2.5px}
+.pmain{display:flex;align-items:center;gap:10px;min-height:76px;min-width:176px;padding:8px 16px 8px 10px;border-radius:0;box-shadow:none;background:transparent;text-align:left;white-space:nowrap}
+.pcard:hover{background:#f7f8fa}
+.pmain:hover{background:transparent}
+.pcard.sel .pmain{background:transparent}
+.gl{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:18px;font-weight:900;line-height:1;background:#fbfaf7;box-shadow:inset 0 0 0 2.5px currentColor,0 1px 2px rgba(28,38,52,.18)}
+.gl.r{color:var(--red)} .gl.b{color:#2b2e33}
+.gl.x{background:#5b3a29 radial-gradient(circle,transparent 9px,rgba(250,244,230,.75) 9.5px,rgba(250,244,230,.75) 11px,transparent 11.5px)}
+.ptx{min-width:0}
+.ptx b{display:block;font-size:16px;font-weight:900;line-height:1.3}
+.ptx small{display:block;font-size:12px;font-weight:500;color:var(--ink-2);line-height:1.4;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.ptx .ptag{display:inline-block;margin-left:4px;padding:0 5px;border-radius:5px;background:#fdf1d8;color:#a5620a;font-size:12px;font-weight:900;line-height:18px;vertical-align:2px;font-variant-numeric:tabular-nums}
+.ptx .pw i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--pi);margin-right:5px;vertical-align:1px}
+/* 卡片右边的按钮只写一个动作：观战者「推荐」，推荐过的是「✓ 已推荐」（你的颜色描边），再点取消；
+   不能推荐时不放按钮。棋手是「采用」，点了在卡片上边出一个「确认走 …」。人数写在卡片第三行 */
+.vote{flex:none;align-self:center;margin-right:12px;min-height:44px;min-width:76px;padding:0 14px;box-shadow:none;background:var(--soft);display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:15px;font-weight:900}
+.vote .n{font-weight:700;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.vote:hover{background:#e6e9ed}
+.vote[aria-pressed="true"]{background:color-mix(in srgb,var(--me,var(--blue)) 12%,#fff);color:var(--me,var(--blue));box-shadow:inset 0 0 0 1.5px var(--me,var(--blue))}
+.vote[aria-pressed="true"] .n{color:rgba(255,255,255,.88)}
+.vcount{flex:none;align-self:center;margin-right:16px;font-size:13px;font-weight:700;color:var(--ink-2);white-space:nowrap}
+.confirm{position:fixed;z-index:7;padding:6px;border-radius:999px;background:var(--card);box-shadow:0 10px 30px rgba(28,38,52,.25),0 2px 6px rgba(28,38,52,.12)}
+.confirm::after{content:"";position:absolute;left:var(--cx,50%);bottom:-6px;width:12px;height:12px;margin-left:-6px;background:var(--card);transform:rotate(45deg);border-radius:2px}
+.confirm button{position:relative;z-index:1;min-height:44px;padding:0 20px;font-size:15px;box-shadow:none}
+.pa{flex:none;align-self:center;margin-right:12px;min-height:44px;min-width:64px;box-shadow:none;padding:0 18px;font-size:15px;font-weight:900;background:var(--soft)}
+.pa:hover{background:#e6e9ed}
+.pa.go{background:var(--ink);color:#fff}
+.pa.go:hover{background:#3a4048}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 6px 6px 8px;min-height:56px;box-sizing:border-box}
+.st{flex:1;min-width:0;padding-left:6px}
+.st b{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:900;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st b.mine::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 3px rgba(59,123,224,.2)}
+.st small{display:block;font-size:12px;line-height:1.35;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st b .stt{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.st .boxes{flex:none;display:inline-flex;align-items:center;gap:2px;font-size:13px;font-weight:900;color:#c8372d;padding:1px 6px 1px 4px;border-radius:6px;background:#fdeceb}
+.st .boxes svg{display:block}
+.acts{display:flex;gap:6px;flex:none}
+.acts button{min-height:44px;padding:0 16px}
+.acts button small{font-size:12px;font-weight:500;color:var(--ink-2);margin-left:6px}
+.acts button.primary small{color:#d9dde2}
+button.morebtn{width:44px;height:44px;font-size:20px;letter-spacing:1px}
+button.morebtn[aria-expanded="true"]{background:var(--ink);color:#fff}
+.more{position:absolute;left:0;right:0;bottom:calc(100% + 8px);max-height:min(58vh,480px);display:flex;flex-direction:column;padding:12px 14px 14px;box-sizing:border-box}
+.more h3{margin:0 0 6px;font-size:13px;font-weight:900;color:var(--ink-2)}
+.more p.how{margin:10px 0 0;font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.more p.how b{color:var(--ink)}
+.more .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.more details{margin-top:8px;font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.more summary{cursor:pointer;font-weight:900;color:var(--ink);padding:4px 0}
+.more details p{margin:6px 0 0}
+.more .actions button{min-height:40px;font-size:13px}
+.sh-log{display:flex;flex-direction:column;gap:1px;flex:0 1 auto;min-height:24px;overflow-y:auto;margin:0;padding:0;list-style:none;font-size:13px;line-height:1.45;scrollbar-width:thin}
+.sh-log li{display:flex;gap:8px;align-items:baseline;padding:3px 0}
+.sh-log li .n{flex:none;width:2.2em;color:var(--mute);font-variant-numeric:tabular-nums;text-align:right}
+.sh-log li .who{flex:none;max-width:6.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2)}
+.sh-log li .mv{flex:none;font-weight:700}
+.sh-log li small{color:var(--ink-2);font-size:12.5px}
+.sh-log li.msg{display:block;color:var(--ink-2);font-size:12.5px;padding:4px 0 4px 10px;box-shadow:inset 2px 0 0 #d7dce2}
+.sh-log li.msg.me{box-shadow:inset 2px 0 0 var(--blue);color:var(--ink)}
+.sh-log li.msg.hot{box-shadow:inset 2px 0 0 var(--amber)}
+.sh-log li.empty{color:var(--mute);font-size:12.5px}
+.pc.r{color:var(--red)} .pc.b{color:var(--ink)}
+body.tm .pool small{display:none}
+body.tm .pool{height:44px}
+
+/* 视角控件：远近一条胶囊、转向一条胶囊，分成两组。电脑上竖着排在最右边，远近在上、转向在下；
+   手机上横着排在顶栏下面靠右，转向在左、远近在右。大厅里不能转，转向那条整条收起，远近那条不变形、不挪 */
+.viewctl{position:fixed;z-index:3;right:var(--gr);top:calc(env(safe-area-inset-top,0px) + 70px);display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+.viewctl > *{pointer-events:auto}
+.zoom,.turnbar{display:flex;flex-direction:column;gap:2px;width:50px;padding:4px;box-sizing:border-box;border-radius:25px;background:var(--card);box-shadow:var(--shadow)}
+.turnbar button{min-height:40px;padding:0;border-radius:20px;box-shadow:none;background:transparent;font-size:20px;font-weight:500;color:var(--ink)}
+.zoom button{min-height:34px;padding:0;border-radius:17px;box-shadow:none;background:transparent;font-size:12px;color:var(--ink-2)}
+.zoom button.step{min-height:40px;font-size:21px;font-weight:500;color:var(--ink)}
+.zoom button[aria-pressed="true"]{background:var(--ink);color:#fff}
+.zoom button:disabled{opacity:.3}
+/* 电脑上视角控件一直在最右边、「规则」正下方，哪一档都不挪；看棋盘时右边那一条往左让出这一列 */
+/* 手机竖屏：两条胶囊横过来，放在顶栏下面靠右；动态那一行和问一声的框挪到它下面 */
+@media (max-width:719px){
+  .viewctl{flex-direction:row;align-items:center;top:calc(env(safe-area-inset-top,0px) + 64px)}
+  .zoom,.turnbar{flex-direction:row;align-items:center;width:auto;padding:4px;border-radius:24px}
+  .turnbar{order:-1}
+  .zoom button{min-height:40px;padding:0 10px;border-radius:20px}
+  .zoom button.step,.turnbar button{min-width:40px;padding:0}
+  .feed{top:calc(env(safe-area-inset-top,0px) + 120px);right:var(--gr)}
+  .ask{top:calc(env(safe-area-inset-top,0px) + 120px)}
+}
+/* 在一桌、缩出去时：左上角是桌号（坐着下棋时还有「起身离开」），底部正中一个大号主按钮「回到 n 号桌」，在台面上停靠条的位置。手机上标题让位 */
+.backto{position:fixed;z-index:4;left:0;right:0;margin:0 auto;width:max-content;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);min-height:56px;padding:0 30px;font-size:17px;font-weight:900;letter-spacing:.02em;box-shadow:0 10px 28px rgba(28,38,52,.28),0 2px 6px rgba(28,38,52,.16)}
+.backto:active{transform:translateY(1px)}
+@media (max-width:719px){body.locked .brand{display:none}}
+.tnav{flex:none}
+@media (max-width:430px){body.locked:not(.tm) .pool small{display:none}.brand p{display:none}body.tm .top{gap:6px}body.tm .back{padding:0 13px}body.tm .tnav{padding:0 8px;flex:none}body.tm .pool{padding:0 10px 0 6px;gap:6px}body.tm .rulesbtn{padding:0 12px 0 8px;gap:5px}}
+
+.actions button.demo{color:var(--amber)}
+/* 抢座就是停靠条右边那个主按钮，和入座、采用在同一个位置、同一个样子；
+   这一条描一圈琥珀色，按钮底下一道琥珀色的条在缩，缩完就没得抢了 */
+.bar.urgent{box-shadow:inset 0 0 0 2px var(--amber),var(--shadow)}
+.acts button.grab{position:relative;overflow:hidden;min-width:116px;font-size:17px;letter-spacing:.08em}
+.acts button.grab::after{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;background:var(--amber);transform-origin:left;animation:drain var(--ms,4s) linear var(--el,0s) forwards}
+@keyframes drain{to{transform:scaleX(0)}}
+@media (prefers-reduced-motion:reduce){.acts button.grab::after{animation-timing-function:steps(4)}}
+.flash{position:fixed;inset:0;pointer-events:none;background:#fffdf3;opacity:0}
+/* 你自己的盲盒开了：小人可能在屏幕外，所以在棋盘中间也弹一个 */
+.bagpop{position:fixed;left:0;right:0;margin:0 auto;width:max-content;top:calc(34% - 64px);z-index:7;display:flex;flex-direction:column;align-items:center;gap:2px;padding:14px 22px 12px;border-radius:20px;background:rgba(255,255,255,.96);box-shadow:0 12px 34px rgba(28,38,52,.22);pointer-events:none;min-width:120px}
+.bagpop b{font-size:26px;font-weight:900;line-height:1.15;color:#b86e00;font-variant-numeric:tabular-nums}
+.bagpop small{font-size:12.5px;color:var(--ink-2)}
+.bagpop.shake svg{animation:bagshake .5s ease-in-out 2}
+.bagpop.hit{box-shadow:0 0 0 3px #f2c14e,0 12px 34px rgba(232,147,12,.35)}
+.bagpop.miss b{color:var(--mute)}
+@keyframes bagshake{0%,100%{transform:rotate(0)}25%{transform:rotate(-12deg)}75%{transform:rotate(12deg)}}
+@media (prefers-reduced-motion:reduce){.bagpop.shake svg{animation:none}}
+.fallback{position:fixed;inset:0;display:grid;place-items:center;padding:0 var(--gr) 0 var(--gl);font-size:15px;color:var(--ink-2);text-align:center}
+
+@media (min-width:720px){
+  h1{font-size:17px}
+  .feed{right:auto;max-width:460px}
+  .feed li:nth-child(n+2){display:block}
+  .feed li:nth-child(n+4){display:none}
+  /* 接近方形的窗口：停靠条在底下居中 */
+  .dock{left:50%;right:auto;width:min(600px,calc(100% - 24px));transform:translateX(-50%)}
+  /* 横着的宽窗口：停靠条挪到右上，棋盘在左边占满高；方案竖着排 */
+  .dock.side{left:auto;right:calc(var(--gr) + 60px);transform:none;top:calc(env(safe-area-inset-top,0px) + 68px);bottom:auto;width:clamp(280px,25vw,340px)}
+  .dock.side .bar{flex-wrap:wrap;padding:8px}
+  .dock.side .acts{order:3;width:100%}
+  .dock.side .acts button{flex:1}
+  .dock.side .props{order:1;flex-direction:column;align-items:stretch;overflow:visible;min-height:0;margin:0;padding:0}
+  .dock.side .props .hint{white-space:normal}
+  .dock.side .pcard{max-width:none}
+  .dock.side .pmain{flex:1;min-width:0}
+  .dock.side .more{position:static;order:2;max-height:calc(100vh - 300px)}
+  /* 横屏看一桌时，动态挪进右边这一条，不盖棋盘 */
+  .dock.side .feed{position:static;order:4;max-width:none;align-items:stretch}
+  .dock.side .feed li{white-space:normal}
+  body.tm .pool small{display:block}
+  body.tm .pool{height:48px}
+  body.tm .feed li:nth-child(n+3){display:none}
+}
+/* 表情和消息：单独一个圆按钮，浮起来（能点）。手机上在推荐卡片那一行的最右边，拇指够得着；电脑上在右下角。
+   点开时按钮变成 ×，表情面板从按钮里弹出来；发完一条，按钮外圈走一圈表示 3 秒后才能再发 */
+.prow{display:flex;align-items:center;gap:8px;pointer-events:none}
+.prow > .props{flex:1;min-width:0}
+.emofab{position:relative;flex:none;width:54px;height:54px;min-height:54px;padding:0;border-radius:50%;pointer-events:auto;display:grid;place-items:center;color:var(--ink)}
+.emofab .i{grid-area:1/1;transition:transform .24s cubic-bezier(.22,1,.36,1),opacity .18s}
+.emofab .ix{opacity:0;transform:rotate(-90deg) scale(.6)}
+.emofab[aria-expanded="true"]{background:var(--ink);color:#fff}
+.emofab[aria-expanded="true"] .is{opacity:0;transform:rotate(90deg) scale(.6)}
+.emofab[aria-expanded="true"] .ix{opacity:1;transform:none}
+.emofab .cd{position:absolute;inset:-2px;width:58px;height:58px;transform:rotate(-90deg);pointer-events:none}
+.emofab .cd circle{fill:none;stroke:var(--amber);stroke-width:3;stroke-linecap:round;stroke-dasharray:1 1;stroke-dashoffset:1}
+.emopick{position:fixed;z-index:7;width:min(332px,calc(100vw - 24px));box-sizing:border-box;padding:10px}
+.emopick .eg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.emopick .eg button{min-height:52px;padding:0;border-radius:12px;box-shadow:none;background:var(--soft)}
+.emopick .eg button svg{display:block;margin:auto}
+.emopick .ep{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.emopick .ep button{min-height:40px;padding:0 13px;box-shadow:none;background:var(--soft);font-size:13.5px}
+.emopick button:hover{background:#e6e9ed}
+.emopick .ecd{margin:8px 2px 0;font-size:12px;font-weight:500;color:var(--red)}
+/* 过渡的起点：规则从右上角的「规则」落下来，问一声从左上角落下来，「确认走」从「采用」冒出来 */
+.rules{transform-origin:calc(100% - 44px) -12px}
+.ask{transform-origin:44px -12px}
+.confirm{transform-origin:var(--cx,50%) calc(100% + 8px)}
+.backto{transform-origin:50% 100%}
+/* 对局卡：两边各一块，名字一行、「获胜可得 0.52 ⌃」一行；点一块，卡片长出明细 */
+.st.du{padding-left:0}
+.st.du b{display:inline;gap:0;overflow:visible;white-space:nowrap;line-height:inherit}
+.duel{display:flex;align-items:stretch;gap:2px;min-width:0}
+.duel .sd{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:1px;min-height:48px;padding:3px 8px;border-radius:12px;box-shadow:none;background:transparent;text-align:left;font-weight:700}
+.duel .sd.right{align-items:flex-end;text-align:right}
+.duel button.sd:hover,.duel button.sd[aria-expanded="true"]{background:var(--soft)}
+.duel .nm{display:flex;align-items:center;gap:6px;max-width:100%;font-size:14px;font-weight:900;line-height:1.3}
+.duel .sd.right .nm{flex-direction:row-reverse}
+.duel .nm i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c)}
+.duel .nt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.duel .tn{flex:none;font-size:11px;font-weight:700;line-height:17px;padding:0 5px;border-radius:5px;background:var(--soft);color:var(--ink-2)}
+.duel .tn.me{background:var(--blue);color:#fff}
+.duel .am{font-size:12px;font-weight:500;color:var(--ink-2);white-space:nowrap;line-height:1.35}
+.duel .am b{display:inline-block;font-size:15px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums;margin-left:2px}
+.duel .am em{font-style:normal;font-size:11px;font-weight:900;color:#a5620a;background:#fdf1d8;border-radius:5px;padding:0 4px;margin-left:5px;vertical-align:1px}
+.duel .vs{flex:none;align-self:center;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--mute)}
+/* 抽屉：对局卡自己长出来的一截，放明细或对局记录。手机上（卡片贴底）往上长，电脑上（卡片在右上）往下长。
+   展开时临时盖住棋台、推荐卡片和悬赏，别的组件都不挪。顶上一行标题和关闭按钮；卡片和抽屉之间一道细线，连成一张 */
+.bar{position:relative}
+.drawer{position:absolute;left:0;right:0;bottom:100%;z-index:2;background:var(--card);border-radius:16px 16px 0 0;box-shadow:0 -10px 24px rgba(28,38,52,.14);overflow:hidden}
+.drawer .dwrap{padding:6px 6px 10px 14px;border-bottom:1px solid #e6e9ed}
+.drawer .dh{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px}
+.drawer .dh b{font-size:14px;font-weight:900}
+.drawer .dclose{width:40px;min-height:40px;color:var(--ink-2)}
+.drawer .dclose svg{display:block;margin:auto}
+.drawer .dbody{padding-right:8px}
+.bar.open{border-top-left-radius:0;border-top-right-radius:0}
+#amtPane ul{list-style:none;margin:0;padding:0;font-size:13.5px;line-height:1.5}
+#amtPane li{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
+#amtPane li b{font-variant-numeric:tabular-nums}
+#amtPane li.add span{color:var(--ink-2)}
+#amtPane li.cut{color:var(--mute)}
+#amtPane p{margin:6px 0 0;font-size:12px;line-height:1.55;color:var(--ink-2)}
+.drawer .sh-log{max-height:min(44vh,360px);overflow-y:auto}
+.rules-head button.icon svg{display:block;margin:auto}
+/* 展开收起的图标：箭头指着会长出来的方向，展开后转过来指回去 */
+.duel .chev{display:inline-block;margin-left:4px;color:var(--ink-2);vertical-align:-1px;transform:rotate(180deg);transition:transform .24s cubic-bezier(.22,1,.36,1)}
+.duel button.sd[aria-expanded="true"] .chev{transform:rotate(0deg)}
+/* 悬赏是只看的：平贴的米黄告示，不浮起来（没有阴影）、指上去没有反应，和能点的白卡片分开。
+   手机上挂在远近胶囊下面，左边竖写「悬赏」，三条一条一行；电脑上在右边那一条里、对局卡下面，上面一句说明 */
+.bty{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;padding:5px 10px 5px 8px;border-radius:6px;background:rgba(251,244,226,.96);color:var(--ink);pointer-events:none}
+.bty .bv{writing-mode:vertical-rl;align-self:center;font-size:12px;font-weight:700;letter-spacing:4px;color:#a5620a;padding-right:6px;border-right:1px dashed #e2c98f}
+.bty .bl{min-width:0;display:flex;flex-direction:column;justify-content:center}
+.bty .bh{display:none;margin:0 0 3px;font-size:12px;font-weight:500;color:#8a5a12}
+.bchip{position:relative;overflow:hidden;display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;column-gap:6px;min-height:22px;font-size:12.5px;line-height:1.35}
+.bchip .bs{font-size:11px;letter-spacing:-1px;color:var(--amber);white-space:nowrap}
+.bchip .bt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.bchip b{font-size:12.5px;font-weight:900;color:#a5620a;font-variant-numeric:tabular-nums}
+.bchip.done .bt{font-weight:700}
+.bchip.done .bt i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--who);margin-right:5px;vertical-align:1px}
+.bchip.wait .bt{color:var(--mute)}
+.bchip.wait::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.9) 50%,transparent 70%);transform:translateX(-100%);animation:sheen .9s ease-out forwards;pointer-events:none}
+.bchip.wait::after{animation:sheen 1.6s ease-in-out infinite}
+@keyframes sheen{to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){.bchip.wait::after{animation:none;opacity:0}}
+/* 对局卡上两边能点开明细：浅灰底，金额后面一个箭头 */
+.duel button.sd{background:var(--soft)}
+.duel button.sd:hover,.duel button.sd[aria-expanded="true"]{background:#e3e7ec}
+@media (max-width:719px){
+  .bty{position:fixed;left:var(--gl);right:var(--gr);top:calc(env(safe-area-inset-top,0px) + 118px)}
+  body.tm.bty-on .feed,body.tm.bty-on .ask{top:calc(env(safe-area-inset-top,0px) + 200px)}
+}
+@media (min-width:720px){
+  .dock.side .bar{order:-2}
+  .dock.side .prow{display:contents}
+  .dock.side .emofab{position:fixed;right:var(--gr);bottom:calc(env(safe-area-inset-bottom,0px) + 16px)}
+  .dock.side .drawer{top:100%;bottom:auto;border-radius:0 0 16px 16px;box-shadow:0 14px 24px rgba(28,38,52,.16)}
+  .dock.side .drawer .dwrap{border-bottom:0;border-top:1px solid #e6e9ed}
+  .dock.side .drawer .sh-log{max-height:calc(100vh - 320px)}
+  .dock.side .duel .chev{transform:rotate(0deg)}
+  .dock.side .duel button.sd[aria-expanded="true"] .chev{transform:rotate(180deg)}
+  .dock.side .bar.open{border-radius:16px 16px 0 0}
+  .dock.side .bty{grid-template-columns:minmax(0,1fr);padding:9px 12px 7px;border-radius:8px}
+  .dock.side .bty .bv{display:none}
+  .dock.side .bty .bh{display:block}
+  .dock.side .bchip{min-height:24px;font-size:13px}
+  .dock.side .duel{flex-direction:column;gap:4px}
+  .dock.side .duel .vs{display:none}
+  .dock.side .duel .sd,.dock.side .duel .sd.right{flex-direction:row;align-items:center;justify-content:space-between;min-height:40px}
+  .dock.side .duel .sd.right .nm{flex-direction:row}
+}
+
+/* 进门：没登录、不在领取范围、正在连接、断线重连 */
+.gate{position:fixed;z-index:9;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100% - 32px));box-sizing:border-box;padding:20px 18px 16px;text-align:center}
+.gate p{margin:0 0 12px;font-size:15px;line-height:1.6;color:var(--ink)}
+.gate button{min-height:46px;min-width:140px}
+.rules .note{margin:6px 0 8px;padding:8px 10px;background:#fff6dd;border-radius:8px;color:var(--ink)}
+.rules .mine{margin:6px 0 10px;padding:10px 12px;background:var(--soft);border-radius:10px}
+.rules .mine p{margin:0 0 8px}
+.rules .mine button{min-height:40px;padding:0 16px}
+.logacts{margin:8px 0 0;text-align:right}
+.logacts button{min-height:38px;padding:0 14px}
+#btnResign{color:var(--red)}
+</style>
+</head>
+<body>
+
+<div id="stage" aria-label="3D 棋房"></div>
+<div id="flash" class="flash" aria-hidden="true"></div>
+
+<header class="top" id="top">
+  <div class="brand card" id="brand">
+    <div class="mark" aria-hidden="true">揭</div>
+    <div class="brand-text"><h1>全乱揭棋</h1><p id="hallLine">8 张棋桌</p></div>
+  </div>
+  <button class="back leave" id="btnLeave" hidden aria-haspopup="dialog">离座</button>
+  <div class="tnav" id="tNav" hidden><h2 id="shTitle"></h2></div>
+  <div class="spacer"></div>
+  <button class="pool" id="btnPool" aria-live="polite" aria-label="查看奖池">
+    <svg width="30" height="26" viewBox="0 0 30 26" aria-hidden="true"><rect x="4" y="15" width="24" height="8" rx="2" fill="#bfe0c8" stroke="#3f8a5f" stroke-width="1.5"/><rect x="2" y="9" width="24" height="8" rx="2" fill="#cfe7d6" stroke="#3f8a5f" stroke-width="1.5"/><rect x="5" y="3" width="24" height="8" rx="2" fill="#dff0e4" stroke="#3f8a5f" stroke-width="1.5"/><rect x="15" y="3" width="4" height="8" fill="#fbfaf6"/></svg>
+    <span><b id="poolNow">1.80</b><small id="poolScoop">奖池余额</small></span>
+  </button>
+  <button class="rulesbtn" id="btnRules" aria-expanded="false" aria-controls="rules"><span class="q" aria-hidden="true">?</span>规则</button>
+</header>
+
+<ol id="feed" class="feed" aria-live="polite"></ol>
+
+<section id="sheet" class="dock" hidden aria-label="本桌">
+  <div class="prow"><div class="props" id="props" aria-label="观战者推荐的着法"></div><button class="emofab" id="btnEmo" aria-expanded="false" aria-controls="emoPick" aria-label="表情和消息"><svg class="i is" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.2c1.8 2.2 5.2 2.2 7 0"/><path d="M9 9.6h.01M15 9.6h.01" stroke-width="2.8"/></svg><svg class="i ix" width="22" height="22" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><svg class="cd" viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="27.5" pathLength="1"/></svg></button></div>
+  <div class="bty" id="bty" aria-label="本局悬赏" hidden></div>
+  <div class="bar card">
+    <div class="drawer" id="drawer" role="region" aria-labelledby="drTitle" hidden><div class="dwrap"><div class="dh"><b id="drTitle"></b><button class="icon dclose" id="drClose" aria-label="收起"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div><div class="dbody" id="drBody"><div id="amtPane" hidden></div><div id="logPane" hidden><ol class="sh-log" id="shLog" aria-label="本桌的对局记录和动态"></ol><p class="logacts"><button id="btnMute" hidden>关闭观战推荐</button> <button id="btnResign" hidden>认输</button></p></div></div></div></div>
+    <div class="st" id="shSt"></div>
+    <div class="acts" id="shActions"></div>
+    <button class="icon morebtn" id="btnMore" aria-expanded="false" aria-controls="drawer" aria-label="对局记录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.6 12a8.4 8.4 0 1 0 2.5-6"/><path d="M3.4 3.8v4.4h4.4"/><path d="M12 7.6V12l3 1.9"/></svg></button>
+  </div>
+</section>
+
+<div id="emoPick" class="emopick card" role="dialog" aria-label="表情和消息" hidden><div class="eg" id="emoGrid"></div><div class="ep" id="emoPhr"></div><p class="ecd" id="emoNote" hidden></p></div>
+
+<div id="leaveAsk" class="ask card" role="dialog" aria-labelledby="leaveQ" hidden>
+  <p id="leaveQ"></p>
+  <div class="ask-acts"><button id="leaveNo"></button><button id="leaveYes" class="danger"></button></div>
+</div>
+
+<div id="bagPop" class="bagpop" hidden aria-live="polite"><svg width="58" height="58" viewBox="0 0 56 56" aria-hidden="true"><rect x="8" y="22" width="40" height="29" rx="5" fill="#c8372d"/><rect x="4" y="12" width="48" height="13" rx="4" fill="#e04a3e"/><rect x="4" y="22" width="48" height="3" fill="#f2c14e"/><text x="28" y="45" text-anchor="middle" font-size="21" font-weight="900" fill="#f2c14e" font-family="system-ui,sans-serif">?</text></svg><b id="bagNum"></b><small id="bagSub"></small></div>
+
+<button class="primary backto" id="btnBackTo" hidden>回到 <span id="backNo"></span> 号桌</button>
+<div id="confirmPop" class="confirm" hidden><button class="primary" id="confirmGo"></button></div>
+<div class="viewctl" id="viewCtl"><nav class="zoom" id="zoomBar" aria-label="远近"><button class="step" id="zIn" aria-label="拉近">+</button><button data-lv="0">棋盘</button><button data-lv="1">本桌</button><button data-lv="2">大厅</button><button class="step" id="zOut" aria-label="拉远">−</button></nav><nav class="turnbar" id="turnBar" aria-label="转动视角" hidden><button id="tL" aria-label="往左转 90°" title="往左转">↺</button><button id="tR" aria-label="往右转 90°" title="往右转">↻</button></nav></div>
+<section id="rules" class="rules card" hidden aria-label="规则">
+  <div class="rules-head"><h3>规则</h3><button class="icon" id="rulesClose" aria-label="关闭"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+  <div id="rulesHow"></div>
+</section>
+
+<div id="gate" class="gate card" role="dialog" aria-live="polite"><p id="gateText">正在载入全乱揭棋…</p><button id="gateBtn" class="primary" hidden></button></div>
+
+<div id="fallback" class="fallback" hidden>当前浏览器不支持 3D，请使用较新版本的浏览器。</div>
+<script src="https://hb.lafi.sh/sdk/v1.js"></script>
+<script src="vendor/motion.js"></script>
+<script src="vendor/three.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

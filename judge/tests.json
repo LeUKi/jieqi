@@ -1,0 +1,236 @@
+{
+  "$schema": "./tests.schema.json",
+  "tests": [
+    {
+      "name": "第 1 胜：记上 0.22",
+      "input": "jq2.1792810800000.10000.22.1.0.k1.vinBNSTR9v8JFqXO3lTs0kmW5V_yhpQvcV-DjwZ1sWl8mTYn5IV3gO-RIB-W7GRQyffjBRfL08czAzYv5dnSmw",
+      "expect": {
+        "add": 22,
+        "pending": 22,
+        "settled": null,
+        "message": "记上 0.22 LDC，累计 0.22 LDC",
+        "player": {
+          "state": {
+            "paid": 22,
+            "wins": 1
+          },
+          "view": {
+            "summary": "已获胜 1 次，已获得 0.22 LDC",
+            "data": {
+              "paid": 22,
+              "wins": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "累计只加差额",
+      "input": "jq2.1792810800000.10000.107.2.0.k1.7JifzgPr8Vq5-OFLZizD6DezQBVwU4waaD1ookFEx1m46BUyIyBI9m6KFBs7C-RhwhpvpuQwlwCBpW04N001-Q",
+      "players": {
+        "tester": {
+          "pending": 22,
+          "state": {
+            "paid": 22,
+            "wins": 1
+          }
+        }
+      },
+      "expect": {
+        "add": 85,
+        "pending": 107,
+        "settled": null
+      }
+    },
+    {
+      "name": "同一张交两次不重复加",
+      "input": "jq2.1792810800000.10000.107.2.0.k1.7JifzgPr8Vq5-OFLZizD6DezQBVwU4waaD1ookFEx1m46BUyIyBI9m6KFBs7C-RhwhpvpuQwlwCBpW04N001-Q",
+      "players": {
+        "tester": {
+          "pending": 107,
+          "state": {
+            "paid": 107,
+            "wins": 2
+          }
+        }
+      },
+      "expect": {
+        "add": 0,
+        "pending": 107,
+        "settled": null,
+        "message": "已经记上了，累计 1.07 LDC"
+      }
+    },
+    {
+      "name": "旧凭证不扣钱",
+      "input": "jq2.1792810800000.10000.22.1.0.k1.vinBNSTR9v8JFqXO3lTs0kmW5V_yhpQvcV-DjwZ1sWl8mTYn5IV3gO-RIB-W7GRQyffjBRfL08czAzYv5dnSmw",
+      "players": {
+        "tester": {
+          "pending": 107,
+          "state": {
+            "paid": 107,
+            "wins": 2
+          }
+        }
+      },
+      "expect": {
+        "add": 0,
+        "pending": 107,
+        "settled": null
+      }
+    },
+    {
+      "name": "领取：结算",
+      "input": "jq2.1792810800000.10000.107.2.1.k1.V4u6oXoFnC1LZ6LeT765eBO0VVi8RM870hckxuBhHrwzbwTFNsKFsgo22sKDiSVcy-LXEg65iqeYRCKolIyOeg",
+      "players": {
+        "tester": {
+          "pending": 22,
+          "state": {
+            "paid": 22,
+            "wins": 1
+          }
+        }
+      },
+      "expect": {
+        "add": 85,
+        "settle": true,
+        "settled": 107,
+        "message": "领取 1.07 LDC",
+        "announce": "领取了 1.07 LDC"
+      }
+    },
+    {
+      "name": "没赢过也能领取（结算 0）",
+      "input": "jq2.1792810800000.10000.0.0.1.k1.bYftHS7cqNT8-d5X1YnzNjJkkgequd4KerBstBqzkG2h1cN2OPfbU2CsGDBRQ5mfCxuX-Flp544bu1fIqu_sog",
+      "expect": {
+        "add": 0,
+        "settle": true,
+        "settled": 0,
+        "message": "领取 0.00 LDC"
+      }
+    },
+    {
+      "name": "正好每人上限",
+      "input": "jq2.1792810800000.10000.330.5.0.k1.wO6zRvR3628rSMmTOac5NJuQpONV-wGZQ0xLYBsn-msxrOyyI0MatSIIfdcF79l7qPHreA4x_05r9acmY9zQ5g",
+      "expect": {
+        "add": 330,
+        "pending": 330
+      }
+    },
+    {
+      "name": "超过每人上限：不记",
+      "input": "jq2.1792810800000.10000.400.5.0.k1.N4waHN7NARYfcXKQspxNzDpefb8UkFrKDR7n6FqTe0MKMq5o2_4-tPjkAsIZ27k6MFIKAX3lKn1CAWcEjwRRGg",
+      "expect": {
+        "add": 0,
+        "pending": 0,
+        "message": "凭证上的金额超过了每人上限，未记入"
+      }
+    },
+    {
+      "name": "超过获胜次数：不记",
+      "input": "jq2.1792810800000.10000.66.6.0.k1.Z-8fkKaO1TL07lz9smVGqQERgoyfURCjIjB6BU-zzxE1KkCfUzio0e5BQaPUd8q_KbqIZ2GffYUHALkolM0yAg",
+      "expect": {
+        "add": 0,
+        "message": "凭证上的获胜次数超过了上限，未记入"
+      }
+    },
+    {
+      "name": "别人的凭证",
+      "input": "jq2.1792810800000.10001.22.1.0.k1.HVI27AZnODn9FwSuHeB_IN0rF-QDpdS7REvkBX2g80qOmkWhKst7WcrYhlZ8fWU5NVxDiR6AVJ28SlBHhC1gbw",
+      "expect": {
+        "add": 0,
+        "message": "这张凭证不是你的"
+      }
+    },
+    {
+      "name": "别的红包的凭证",
+      "input": "jq2.1792810000000.10000.22.1.0.k1.SYqRo5_F6ZjmSg1BSOO6yPsLFwnIJkWUhjI1O-yrOrDmkHH0AAPk8m8ncqtRHbDgkxG7B5H3c2mLsOhvw3hpGw",
+      "expect": {
+        "add": 0,
+        "message": "这张凭证不是这个红包的"
+      }
+    },
+    {
+      "name": "改过金额：签名对不上",
+      "input": "jq2.1792810800000.10000.99.1.0.k1.vinBNSTR9v8JFqXO3lTs0kmW5V_yhpQvcV-DjwZ1sWl8mTYn5IV3gO-RIB-W7GRQyffjBRfL08czAzYv5dnSmw",
+      "expect": {
+        "add": 0,
+        "message": "凭证核对不上，请回到大厅重新提交"
+      }
+    },
+    {
+      "name": "不认识的钥匙",
+      "input": "jq2.1792810800000.10000.22.1.0.k9.vinBNSTR9v8JFqXO3lTs0kmW5V_yhpQvcV-DjwZ1sWl8mTYn5IV3gO-RIB-W7GRQyffjBRfL08czAzYv5dnSmw",
+      "expect": {
+        "add": 0,
+        "message": "这张凭证的钥匙已经停用，请回到大厅重新提交"
+      }
+    },
+    {
+      "name": "不是凭证（手打）",
+      "input": "我赢了",
+      "expect": {
+        "add": 0,
+        "message": "请在全乱揭棋大厅里对局，获胜后网页会自动提交"
+      }
+    },
+    {
+      "name": "奖池只剩一点：记上剩下的",
+      "input": "jq2.1792810800000.10000.107.2.0.k1.7JifzgPr8Vq5-OFLZizD6DezQBVwU4waaD1ookFEx1m46BUyIyBI9m6KFBs7C-RhwhpvpuQwlwCBpW04N001-Q",
+      "hongbao": {
+        "total": 3300
+      },
+      "claims": [
+        {
+          "user": {
+            "id": 20001,
+            "username": "小王"
+          },
+          "amount": 3250,
+          "input": "x",
+          "at": "2026-10-24T11:30:00+08:00"
+        }
+      ],
+      "expect": {
+        "add": 107,
+        "settled": 50,
+        "messageIncludes": "奖池只剩这么多",
+        "end": true
+      }
+    },
+    {
+      "name": "一局一局记上，最后领取",
+      "steps": [
+        {
+          "who": "小李",
+          "input": "jq2.1792810800000.10001.22.1.0.k1.HVI27AZnODn9FwSuHeB_IN0rF-QDpdS7REvkBX2g80qOmkWhKst7WcrYhlZ8fWU5NVxDiR6AVJ28SlBHhC1gbw",
+          "expect": {
+            "pending": 22
+          }
+        },
+        {
+          "who": "小李",
+          "input": "jq2.1792810800000.10001.107.2.0.k1.CdEok_PFv7ZwAAribj2lJxI9JOY3fwFTpDLBLyFA_OB_VqB2A32Mj8kbqkGYE7a2MnmTmme2QruONDYfC2FbqQ",
+          "expect": {
+            "pending": 107
+          }
+        },
+        {
+          "who": "小李",
+          "input": "jq2.1792810800000.10001.107.2.0.k1.CdEok_PFv7ZwAAribj2lJxI9JOY3fwFTpDLBLyFA_OB_VqB2A32Mj8kbqkGYE7a2MnmTmme2QruONDYfC2FbqQ",
+          "expect": {
+            "add": 0,
+            "pending": 107
+          }
+        },
+        {
+          "who": "小李",
+          "input": "jq2.1792810800000.10001.107.2.1.k1.hIs-8DGJtdHWhXLIOG_1OFROHzb7wa0MRbpayaen5hcoXPSXc-vjtFd6-HSKCsKYosdLC0qZARshgXRS4PJ0NQ",
+          "expect": {
+            "settled": 107
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+/target
+/data
+/wts
+*.log
+server/test/games.jsonl
+node_modules
+secrets/
+/web/rules.js
+/web/vendor/
+/web/bounty.js
+/deploy/*.env
+/deploy/data-*/
+/deploy/judge.*.js
+/web/judge/
+/deploy/jieqi-*.tar

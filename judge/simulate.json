@@ -1,0 +1,30 @@
+{
+  "$schema": "./simulate.schema.json",
+  "hongbao": {
+    "title": "全乱揭棋",
+    "total": 10000
+  },
+  "submissions": [
+    {
+      "who": "小李",
+      "input": "jq2.1792810800000.10001.22.1.0.k1.HVI27AZnODn9FwSuHeB_IN0rF-QDpdS7REvkBX2g80qOmkWhKst7WcrYhlZ8fWU5NVxDiR6AVJ28SlBHhC1gbw"
+    },
+    {
+      "who": "小李",
+      "input": "jq2.1792810800000.10001.107.2.0.k1.CdEok_PFv7ZwAAribj2lJxI9JOY3fwFTpDLBLyFA_OB_VqB2A32Mj8kbqkGYE7a2MnmTmme2QruONDYfC2FbqQ"
+    },
+    {
+      "who": "小明",
+      "input": "我赢了"
+    }
+  ],
+  "params": {
+    "opponent": "human-first",
+    "tables": 8,
+    "wins": 5,
+    "bonus": 1,
+    "top": "3",
+    "clock": "fast",
+    "advice": "all"
+  }
+}

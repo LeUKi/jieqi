@@ -1,0 +1,16 @@
+.git
+target
+data
+wts
+secrets
+*.log
+node_modules
+server/node_modules
+judge/*
+!judge/judge.js
+!judge/tests.json
+server/test/games.jsonl
+web/vendor
+web/rules.js
+web/bounty.js
+deploy/*.env
