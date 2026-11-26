@@ -96,7 +96,7 @@ const std = (c, o) => new T.MeshStandardMaterial(Object.assign({ color: new T.Co
 // 橡皮泥：平滑着色、略带暖的白、哑光
 const clay = o => std('#f4f1ea', Object.assign({ flatShading: false, roughness: .78 }, o || {}));
 const M = {
-  white: std('#f3f2ef'), off: std('#e7e6e2'), table: std('#29323b'), leg: std('#d2cec6'), edge: std('#2b353f'), tableLeg: std('#34404b'), boardSide: std('#b5b0a5'),
+  white: std('#f3f2ef'), off: std('#e7e6e2'), table: std('#493223'), leg: std('#d2cec6'), edge: std('#4d3323'), tableLeg: std('#3f2a1d'), boardSide: std('#bfa276'),
   floor: std('#8b929b', { flatShading: false }), hall: std('#939aa3', { flatShading: false }),
   dark: std('#3b3f45'), mid: std('#a3a9b1'), pieceSide: std('#e9e8e3'),
   amber: new T.MeshBasicMaterial({ color: COL.amber }),
@@ -142,19 +142,19 @@ const S = .15, BW = 1.36, BH = 1.52, BOARD_Y = .745, PIECE_Y = .767, MARK_Y = .7
 // 定价（设计稿 3.13，和服务的 pricing.ts 一样）：金额都是最小单位。每人最多、几胜有奖、加成系数由发红包的人定，服务在 hello 里给
 const LEVELS = () => NETCFG.pay.wins, PER_HEAD = () => NETCFG.pay.cap, UNIT = () => (NETCFG.pay.cap / 100) * NETCFG.pay.bonus, ADD_MAX = 20, TIER_PTS = [0, 3, 6, 10, 20];
 const winCap = n => Math.floor((PER_HEAD() * n) / ((LEVELS() * (LEVELS() + 1)) / 2));
-// 青石配色（作者 2026-11-26 选的 C）。灯光把朝上的面提亮约 1.45 倍（实测），贴图和台面按这个压暗，画出来才是样稿的米灰 #e9e6de、青灰线 #5d6670、台面 #3e4b58
+// 原木配色（作者 2026-11-26 选的 A，青石看着奇怪）。灯光把朝上的面提亮约 1.45 倍（实测），贴图和台面按这个压暗，画出来才是样稿的木色棋盘 #ecd2a2、褐色线 #7b5634、台面 #6e4a33
 function boardTexture(dim) {
   const W = 544, H = 608, px = W / BW, sp = S * px, ox = (BW - 8 * S) / 2 * px, oy = (BH - 9 * S) / 2 * px;
   const [c, x] = mkCanvas(W, H);
-  x.fillStyle = dim ? '#95948f' : '#a2a19e'; x.fillRect(0, 0, W, H);
-  x.strokeStyle = dim ? '#61666c' : '#41474e'; x.lineCap = 'round';
+  x.fillStyle = dim ? '#998a6e' : '#a49474'; x.fillRect(0, 0, W, H);
+  x.strokeStyle = dim ? '#6b5640' : '#553d25'; x.lineCap = 'round';
   const Ln = (a, b, cc, d) => { x.beginPath(); x.moveTo(a, b); x.lineTo(cc, d); x.stroke(); };
   x.lineWidth = 5; x.strokeRect(ox - 14, oy - 14, 8 * sp + 28, 9 * sp + 28);
   x.lineWidth = 2.4;
   for (let r = 0; r < 10; r++) Ln(ox, oy + r * sp, ox + 8 * sp, oy + r * sp);
   for (let f = 0; f < 9; f++) { if (f === 0 || f === 8) Ln(ox + f * sp, oy, ox + f * sp, oy + 9 * sp); else { Ln(ox + f * sp, oy, ox + f * sp, oy + 4 * sp); Ln(ox + f * sp, oy + 5 * sp, ox + f * sp, oy + 9 * sp); } }
   [[3, 0, 5, 2], [5, 0, 3, 2], [3, 7, 5, 9], [5, 7, 3, 9]].forEach(([a, b, cc, d]) => Ln(ox + a * sp, oy + b * sp, ox + cc * sp, oy + d * sp));
-  x.fillStyle = dim ? '#6e7377' : '#61666c'; x.font = `700 ${Math.round(sp * .5)}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = dim ? '#7c6c59' : '#755f45'; x.font = `700 ${Math.round(sp * .5)}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.fillText('楚 河', ox + 2 * sp, oy + 4.5 * sp); x.fillText('汉 界', ox + 6 * sp, oy + 4.5 * sp);
   return tex(c);
 }
@@ -2504,7 +2504,7 @@ function tipVote(btn) {
 }
 
 // ---------- 棋子的状态（试玩反馈：轮到你时看得出哪些子能走） ----------
-// 轮到你：能走的子底下一圈蓝光慢慢呼吸（子本身不动，作者 2026-11-26 选的：跳一下太复古；深蓝太抢眼、浅蓝太淡、荧光绿不好看，换成青石棋盘后用中等的蓝）；走不了的子不发光；拿起一个子时其他子的光先收起来。
+// 轮到你：能走的子底下一圈蓝光慢慢呼吸（子本身不动，作者 2026-11-26 选的：跳一下太复古；深蓝太抢眼、浅蓝太淡、荧光绿不好看，用中等的蓝）；走不了的子不发光；拿起一个子时其他子的光先收起来。
 // 等对方走：光全收起。点了不能点的子（对方的、走不了的、还没轮到你）：子摇一摇，下面说一句。
 // 上一步（双方的）：起点一个虚线圈，落点的子外面一圈细线，留到下一步。减弱动画时不摇。
 const PFX = (() => {
