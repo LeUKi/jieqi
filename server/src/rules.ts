@@ -245,24 +245,9 @@ export class Pos {
     this.stm ^= 1;
   }
 
-  /** 合规的走法：走完自己的将帅不能被吃；扣着的子走完当它还是自己的子（只当挡子用） */
+  /** 合规的走法：能走的棋都能走，送将也不拦（2026-11-26 作者定：面向新手，规则越简单越好），送了对方吃掉将帅就赢 */
   legalMoves(): Move[] {
-    const side = this.stm;
-    const ps = this.pseudoMoves(side);
-    const out: Move[] = [];
-    for (const m of ps) {
-      const tc = this.cells[m.to];
-      if (tc && !isDark(tc) && kindOf(tc) === K) {
-        out.push(m);
-        continue;
-      }
-      const mc = this.cells[m.from];
-      const u = this.make(m, isDark(mc) ? [side, kindOf(mc)] : null);
-      const bad = this.inCheck(side);
-      this.unmake(m, u);
-      if (!bad) out.push(m);
-    }
-    return out;
+    return this.pseudoMoves(this.stm);
   }
 
   /** 一行字：90 格（红方第 0 行在前）+ 轮到谁 + 还扣着的 12 个数。和 Rust 版一样 */

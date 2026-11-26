@@ -4,7 +4,7 @@ use jieqi::pos::*;
 use jieqi::rng::Rng;
 use jieqi::rules::*;
 
-const PERFT2: u64 = 2478;
+const PERFT2: u64 = 2488;
 
 fn perft(p: &mut Pos, depth: u32, g: &Game) -> u64 {
     if depth == 0 {
@@ -92,7 +92,7 @@ fn revealed_piece_belongs_to_its_color() {
 }
 
 #[test]
-fn flying_general_and_check_filter() {
+fn flying_general_and_moving_into_check() {
     let p = pos_from(
         &[
             "....k....",
@@ -108,12 +108,19 @@ fn flying_general_and_check_filter() {
         ],
         BLACK,
     );
-    // 黑将在 (4,9)，红车在 (4,1) 将军；黑将只能横走，不能走到和红帅照面的列……这里红帅在 (3,0)
+    // 黑将在 (4,9)，红车在 (4,1) 将军，红帅在 (3,0)。送将也能走（2026-11-26 起）：
+    // 黑将留在车的线上、走到和红帅照面的列都行，走了红方就能吃掉黑将
     let moves = p.legal_moves();
     let tos: Vec<usize> = moves.iter().map(|m| m.to as usize).collect();
-    assert!(!tos.contains(&sq(4, 8)), "还在车的线上");
-    assert!(!tos.contains(&sq(3, 9)), "和红帅照面");
+    assert!(tos.contains(&sq(4, 8)), "还在车的线上也能走");
+    assert!(tos.contains(&sq(3, 9)), "和红帅照面也能走");
     assert!(tos.contains(&sq(5, 9)));
+    let mut q = p.clone();
+    q.make(Move { from: sq(4, 9) as u8, to: sq(3, 9) as u8 }, None);
+    assert!(q.legal_moves().iter().any(|m| m.from as usize == sq(3, 0) && m.to as usize == sq(3, 9)), "照面：红帅直接吃黑将");
+    let mut q = p.clone();
+    q.make(Move { from: sq(4, 9) as u8, to: sq(4, 8) as u8 }, None);
+    assert!(q.legal_moves().iter().any(|m| m.from as usize == sq(4, 1) && m.to as usize == sq(4, 8)), "红车吃黑将");
 }
 
 #[test]

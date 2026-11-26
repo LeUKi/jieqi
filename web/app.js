@@ -1131,13 +1131,10 @@ function selectPiece(p) {
   const h = reach(me, gripAt(me, bpos(myTable, p.f, p.r, PIECE_Y + .05)), COL.white); h.gripWant = 1;
   for (const mv of legal) moveDots.push(targetMarker(myTable, mv, COL.blue, COL.red));
 }
-// 点了走不了的自己的子：说一句为什么（都符合规则：被牵制、被堵住）
+// 点了走不了的自己的子：说一句为什么（送将也能走，所以走不了只会是被堵住）
 let sayKey = '', sayAt = 0;
 function sayOnce(text) { const now = performance.now(); if (text === sayKey && now - sayAt < 2500) return; sayKey = text; sayAt = now; feed(text, 'me'); }
-function whyStuck(t, p) {
-  const ps = []; t.posObj.pieceMoves(sq(p.f, p.r), ps);
-  sayOnce(ps.length ? `这个子走开后，你的${CH[mySide].K}会被吃` : '这个子现在没有能走的位置');
-}
+function whyStuck() { sayOnce('这个子现在没有能走的位置'); }
 // 自己走一步：子先放到落点，发给服务；服务认了再吃子、翻开（applyBoard），不认就照原来的局面摆回去
 function playMine(mv, how) {
   if (!NET.live) { feed('正在重新连接，连上后再走', 'me'); selectPiece(null); return; }
@@ -1223,7 +1220,7 @@ canvasEl.addEventListener('pointerdown', e => {
       if (hit) {
         const p = pieceAt(t, hit.f, hit.r);
         if (p && p === selected && e.pointerType === 'mouse' && held()) { selectPiece(null); gesture = { type: 'none' }; return; }
-        if (p && who(p) === mySide && myTurn() && !movesOf(t, p).length) { whyStuck(t, p); if (selected) selectPiece(null); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
+        if (p && who(p) === mySide && myTurn() && !movesOf(t, p).length) { whyStuck(); if (selected) selectPiece(null); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
         if (p && who(p) === mySide && myTurn()) { selectPiece(p); gesture = { type: 'piece', p, sx: e.clientX, sy: e.clientY, dragging: false }; return; }
         if (p && !selected && myTurn() && p.flipBy === mySide && who(p) !== mySide) { sayOnce(`这个子翻开是${sideName(p.side)}的，归${sideName(p.side)}`); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
         if (selected) { const mv = legal.find(m => m.f === hit.f && m.r === hit.r); if (mv) { playMine(mv); gesture = { type: 'none' }; return; } selectPiece(null); }

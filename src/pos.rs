@@ -401,31 +401,11 @@ impl Pos {
         self.stm ^= 1;
     }
 
-    /// 合规的走法：走完自己的将帅不能被吃。扣着的子走完翻开是谁不知道，判断时当它还是自己的子
-    /// （只当挡子用）；翻开以后变成对方的子、反过来将自己的军，那是走棋的人自己的运气
+    /// 合规的走法：能走的棋都能走，送将也不拦（2026-11-26 作者定：面向新手，规则越简单越好），
+    /// 送了对方吃掉将帅就赢。以前是「走完自己的将帅不能被吃」
     pub fn legal_moves(&self) -> Vec<Move> {
-        let side = self.stm;
-        let mut ps = Vec::with_capacity(64);
-        self.pseudo_moves(side, &mut ps);
-        let mut p = self.clone();
-        let mut out = Vec::with_capacity(ps.len());
-        for m in ps {
-            // 吃掉对方的将帅：一定能走，走了就赢
-            let tc = self.cells[m.to as usize];
-            if !tc.is_empty() && !tc.dark() && tc.kind() == K {
-                out.push(m);
-                continue;
-            }
-            let mc = self.cells[m.from as usize];
-            let rev = if mc.dark() { Some((side, mc.kind())) } else { None };
-            // 当成自己的子试走：pool 可能被减到负数，unmake 会加回来
-            let u = p.make(m, rev);
-            let bad = p.in_check(side);
-            p.unmake(m, u);
-            if !bad {
-                out.push(m);
-            }
-        }
+        let mut out = Vec::with_capacity(64);
+        self.pseudo_moves(self.stm, &mut out);
         out
     }
 

@@ -13,7 +13,7 @@ test("开局 50 步：标准象棋的 44 步，加上帅吃两个暗仕、两个
   expect(g.pos.darkCount()).toBe(30);
 });
 
-test("两层 2478 步，和 Rust 版一样（暗子的身份就是开局位置上的子）", () => {
+test("两层 2488 步，和 Rust 版一样（暗子的身份就是开局位置上的子）", () => {
   const g = new Game(DARK_SQUARES.map((s) => [rankOf(s) <= 4 ? RED : BLACK, homeKind(s)] as [number, number]));
   const p = g.pos;
   let n = 0;
@@ -22,7 +22,7 @@ test("两层 2478 步，和 Rust 版一样（暗子的身份就是开局位置�
     n += p.legalMoves().length;
     p.unmake(m, u);
   }
-  expect(n).toBe(2478);
+  expect(n).toBe(2488);
 });
 
 test.skipIf(!existsSync(file))("和 Rust 版逐步一致", () => {
@@ -57,4 +57,18 @@ test("一行字来回", () => {
   }
   const line = g.pos.toLine();
   expect(Pos.fromLine(line)!.toLine()).toBe(line);
+});
+
+test("送将也能走：仕走到帅头上给黑炮当了炮架，黑炮就能吃帅", () => {
+  const board = Array(90).fill(".");
+  board[4] = "K"; // 红帅 (4,0)
+  board[3] = "x"; // 暗仕 (3,0)
+  board[5] = "x"; // 暗仕 (5,0)
+  board[31] = "c"; // 黑炮 (4,3)，帅前面同一列，中间空着
+  board[84] = "k"; // 黑将 (3,9)
+  const p = Pos.fromLine(`${board.join("")} r 2 0 0 0 0 0 0 0 0 0 0 0`)!;
+  const up = p.legalMoves().find((m) => m.from === 3 && m.to === 13);
+  expect(up).toBeDefined();
+  p.make(up!, [RED, 1]);
+  expect(p.legalMoves().some((m) => m.from === 31 && m.to === 4)).toBe(true);
 });
