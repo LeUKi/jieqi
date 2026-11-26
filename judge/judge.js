@@ -136,14 +136,22 @@ export async function judge(submission, tools) {
   if (wins > params.wins) return { message: "凭证上的获胜次数超过了上限，未记入" };
   const paid = player.state?.paid ?? 0;
   const add = Math.max(0, cumulative - paid);
-  const state = { paid: Math.max(paid, cumulative), wins: Math.max(player.state?.wins ?? 0, wins) };
+  const before = player.state?.wins ?? 0;
+  const state = { paid: Math.max(paid, cumulative), wins: Math.max(before, wins) };
   const view = { summary: `已获胜 ${state.wins} 次，已获得 ${fmt(state.paid)}`, data: state };
+  // 红包页的「红包状态」：几人赢过棋、几人已经赢满（只在这两个数变了时写）
+  const board = { won: submission.state?.won ?? 0, full: submission.state?.full ?? 0 };
+  if (before === 0 && state.wins > 0) board.won++;
+  if (before < params.wins && state.wins >= params.wins) board.full++;
+  const shared = board.won !== (submission.state?.won ?? 0) || board.full !== (submission.state?.full ?? 0)
+    ? { state: board, view: { summary: `${board.won} 人赢过棋${board.full ? `，${board.full} 人已赢满 ${params.wins} 局` : ""}`, data: { v: 1, ...board } } }
+    : {};
   if (claim) {
     const total = player.pending + Math.min(add, hb.unclaimed);
-    const verdict = { add, settle: true, player: { state, view }, message: `领取 ${fmt(total)}` };
+    const verdict = { add, settle: true, player: { state, view }, ...shared, message: `领取 ${fmt(total)}` };
     return total > 0 ? { ...verdict, announce: `领取了 ${fmt(total)}` } : verdict;
   }
-  if (add === 0) return { player: { state, view }, message: `已经记上了，累计 ${fmt(state.paid)}` };
+  if (add === 0) return { player: { state, view }, ...shared, message: `已经记上了，累计 ${fmt(state.paid)}` };
   const got = Math.min(add, hb.unclaimed);
-  return { add, player: { state, view }, message: got < add ? `记上 ${fmt(got)}（奖池只剩这么多），累计 ${fmt(paid + got)}` : `记上 ${fmt(add)}，累计 ${fmt(state.paid)}` };
+  return { add, player: { state, view }, ...shared, message: got < add ? `记上 ${fmt(got)}（奖池只剩这么多），累计 ${fmt(paid + got)}` : `记上 ${fmt(add)}，累计 ${fmt(state.paid)}` };
 }

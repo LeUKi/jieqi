@@ -249,6 +249,69 @@
         "settled": null,
         "message": "记上 6 星星，累计 6 星星"
       }
+    },
+    {
+      "name": "红包状态：几人赢过棋、几人已赢满",
+      "steps": [
+        {
+          "who": "小明",
+          "input": "jq2.1792810800000.10001.22.1.0.k1.71dWovq2SrgSNZvh9V9nzbYdBnFcCaIOhv2Kh6lWCbqsNc9MacQ8cpJjHutmX4eLrQyS7kjGgD5wFc6H-YrpLg",
+          "expect": {
+            "view": {
+              "summary": "1 人赢过棋",
+              "data": {
+                "v": 1,
+                "won": 1,
+                "full": 0
+              }
+            },
+            "state": {
+              "won": 1,
+              "full": 0
+            }
+          }
+        },
+        {
+          "who": "小红",
+          "input": "jq2.1792810800000.10002.22.1.0.k1.BhFUdl8WGyGiofFSp2lCxluuuqPx9OXB3LGJD5CjM6r55cQyz-dhX-gL6QRQrHh8QoKH5A3Bkf5iVGxX8fe87w",
+          "expect": {
+            "view": {
+              "summary": "2 人赢过棋",
+              "data": {
+                "v": 1,
+                "won": 2,
+                "full": 0
+              }
+            }
+          }
+        },
+        {
+          "who": "小明",
+          "input": "jq2.1792810800000.10001.333.5.0.k1.LHcM9_up1a-ZZfXwVlpSMs2HZA6-ajMmP2FJJmzfnkkybbydLPsBUabtW1eMq3jkwBJoGRXwQH9GDCrzWfsMuA",
+          "expect": {
+            "view": {
+              "summary": "2 人赢过棋，1 人已赢满 5 局",
+              "data": {
+                "v": 1,
+                "won": 2,
+                "full": 1
+              }
+            },
+            "pending": 333
+          }
+        },
+        {
+          "who": "小明",
+          "input": "jq2.1792810800000.10001.333.5.0.k1.LHcM9_up1a-ZZfXwVlpSMs2HZA6-ajMmP2FJJmzfnkkybbydLPsBUabtW1eMq3jkwBJoGRXwQH9GDCrzWfsMuA",
+          "expect": {
+            "state": {
+              "won": 2,
+              "full": 1
+            },
+            "message": "已经记上了，累计 3.33 LDC"
+          }
+        }
+      ]
     }
   ]
 }
