@@ -1941,7 +1941,8 @@ function pickSheet() {
 // ---------- 收起界面：棋盘最大一档时，顶栏、远近、悬赏、建议那一行、对局卡都收起来，把地方让给棋盘（手机、电脑都一样） ----------
 // 进这一档 3 秒后自动收起；右上角的按钮点一下展开，之后 5 秒没碰上下的组件就再收起（点棋盘走子不算，不推迟）；
 // 顶栏里收起按钮外面一圈倒计时，一圈变短走完就收起。
-// 画面上有要点的东西（抢座、坐下接着下、和电脑下、确认框、离座询问、规则、抽屉、表情、引导、门口）时一直展开。
+// 画面上有要点的东西（入座、抢座、坐下接着下、和电脑下、确认框、离座询问、规则、抽屉、表情、引导、门口）时一直展开，
+// 收起按钮也藏起来：点了也收不起来，不让它一收就弹回来（作者 2026-11-26 选的）。它在顶栏右边那一组的最左边，藏起来别的按钮不挪。
 // 收起时还留着下棋常用的：建议卡片那一行（采用、同意、放下）、一行状态（轮到谁、还剩几秒、悬赏几条）、表情按钮，
 // 还有棋盘上的流光、光、将军的弧线和提示、左上角的动态、右上角的展开按钮。收起的是顶栏、远近转向、悬赏卡、对局卡。
 const FOLD = { on: false, at: 0, from: 0, was: false, first: false };
@@ -1955,10 +1956,11 @@ function setFolded(on) {
 }
 function stepFold() {
   const now = performance.now(), ok = foldEligible();
-  $('btnFold').hidden = !ok;
-  if (!ok) { FOLD.was = false; FOLD.at = 0; setFolded(false); return; }
+  if (!ok) { $('btnFold').hidden = true; FOLD.was = false; FOLD.at = 0; setFolded(false); return; }
   if (!FOLD.was) { FOLD.was = true; FOLD.first = true; foldIn(3000); }
-  if (foldBlocked()) { setFolded(false); FOLD.at = 0; return; }
+  const blocked = foldBlocked();
+  $('btnFold').hidden = blocked;
+  if (blocked) { setFolded(false); FOLD.at = 0; return; }
   if (!FOLD.on && !FOLD.at) foldIn(FOLD.first ? 3000 : 5000);
   if (!FOLD.on && now >= FOLD.at) { setFolded(true); FOLD.at = 0; FOLD.first = false; }
   renderFoldStat();
@@ -1966,7 +1968,7 @@ function stepFold() {
 // 点上下的组件才推迟收起；点棋盘走子不算
 addEventListener('pointerdown', e => { if (!FOLD.on && FOLD.at && e.target !== canvasEl) foldIn(5000); }, true);
 $('btnUnfold').addEventListener('click', () => { setFolded(false); foldIn(5000); });
-$('btnFold').addEventListener('click', () => { setFolded(true); FOLD.at = 0; });
+$('btnFold').addEventListener('click', () => { if (foldBlocked()) return; setFolded(true); FOLD.at = 0; });
 $('foldStat').addEventListener('click', e => { if (e.target.closest('.fbty')) { setFolded(false); foldIn(5000); } });
 // 收起按钮外面那一圈：还剩多久收起
 function stepFoldRing(now) {
