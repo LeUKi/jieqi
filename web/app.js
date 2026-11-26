@@ -1127,9 +1127,10 @@ function selectPiece(p) {
   if (armed && !(p && p.f === armed.from[0] && p.r === armed.from[1])) { armed = null; propsDirty = true; }
   clearDots(); if (selected && selected !== p && !selected.captured) putBack(selected);
   selected = p; legal = p ? movesOf(myTable, p) : [];
-  if (!p) return; SND.pick(); lift(p, true); showSelRing(myTable, [p.f, p.r], COL.blue); send({ t: 'touch', table: myTable.no, from: sq(p.f, p.r) });
+  if (!p) { syncPutDown(); return; } SND.pick(); lift(p, true); showSelRing(myTable, [p.f, p.r], COL.blue); send({ t: 'touch', table: myTable.no, from: sq(p.f, p.r) });
   const h = reach(me, gripAt(me, bpos(myTable, p.f, p.r, PIECE_Y + .05)), COL.white); h.gripWant = 1;
   for (const mv of legal) moveDots.push(targetMarker(myTable, mv, COL.blue, COL.red));
+  syncPutDown();
 }
 // 点了走不了的自己的子：说一句为什么（送将也能走，所以走不了只会是被堵住）
 let sayKey = '', sayAt = 0;
@@ -1181,8 +1182,9 @@ function setSpectSel(t, from, side) {
   clearSpectSel(); if (armed) { armed = null; propsDirty = true; } const p = pieceAt(t, from[0], from[1]); if (!p || !legalFrom(t, p, side)) return;
   spectSel = { table: t, from }; const ink = inkOf(t, NET.myId); showSelRing(t, from, ink);
   for (const mv of movesOf(t, p)) moveDots.push(targetMarker(t, mv, ink));
+  syncPutDown();
 }
-function clearSpectSel() { if (!spectSel) return; spectSel = null; showSelRing(null); if (!myTable) clearDots(); }
+function clearSpectSel() { if (!spectSel) return; spectSel = null; showSelRing(null); if (!myTable) clearDots(); syncPutDown(); }
 function propose(t, from, to, side) {
   send({ t: 'advise', table: t.no, from: sq(from[0], from[1]), to: sq(to[0], to[1]) }); clearSpectSel();
   if (meAt(t)) { me.rotation.y = Math.atan2(t.x - me.position.x, t.z - me.position.z); me.userData.pointUntil = performance.now() + 900; }
@@ -1207,6 +1209,16 @@ function cancelAll() {
   return did;
 }
 canvasEl.addEventListener('contextmenu', e => e.preventDefault());
+// 手机上没有右键：拿起子（或者观战时选中一个子）的时候，底部那一行最前面出一个「放下」
+function syncPutDown() {
+  const el = $('props'), want = COARSE && view.mode === 'table' && (!!selected || !!spectSel);
+  let b = el.querySelector(':scope > .putdown');
+  if (want && !b) {
+    b = document.createElement('button'); b.className = 'putdown'; b.textContent = '放下';
+    b.addEventListener('click', () => { cancelAll(); syncPutDown(); });
+    el.prepend(b); el.scrollLeft = 0; if (MO) MO.animate(b, { opacity: [0, 1], scale: [.85, 1] }, SPRING);
+  } else if (!want && b) b.remove();
+}
 canvasEl.addEventListener('pointerdown', e => {
   if (guide && canDraw(view.table)) endGuide(true);
   if (e.button === 2) { cancelAll(); return; }
@@ -1220,10 +1232,13 @@ canvasEl.addEventListener('pointerdown', e => {
       if (hit) {
         const p = pieceAt(t, hit.f, hit.r);
         if (p && p === selected && e.pointerType === 'mouse' && held()) { selectPiece(null); gesture = { type: 'none' }; return; }
+        // 先看点的是不是拿起的子能去的点：吃自己的暗子时，点的虽然是自己的子，也是走这一步，不是换一个子拿
+        const mv0 = selected && myTurn() && legal.find(m => m.f === hit.f && m.r === hit.r);
+        if (mv0) { playMine(mv0); gesture = { type: 'none' }; return; }
         if (p && who(p) === mySide && myTurn() && !movesOf(t, p).length) { whyStuck(); if (selected) selectPiece(null); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
         if (p && who(p) === mySide && myTurn()) { selectPiece(p); gesture = { type: 'piece', p, sx: e.clientX, sy: e.clientY, dragging: false }; return; }
         if (p && !selected && myTurn() && p.flipBy === mySide && who(p) !== mySide) { sayOnce(`这个子翻开是${sideName(p.side)}的，归${sideName(p.side)}`); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
-        if (selected) { const mv = legal.find(m => m.f === hit.f && m.r === hit.r); if (mv) { playMine(mv); gesture = { type: 'none' }; return; } selectPiece(null); }
+        if (selected) selectPiece(null);
       }
       gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return;
     }
@@ -2262,6 +2277,7 @@ function renderAmt(force) {
 }
 function setAmt(sd) { if (sd) openDrawer('amt', sd); else if (drawer && drawer.kind === 'amt') closeDrawer(); }
 function hudTick() {
+  syncPutDown();
   $('poolNow').textContent = fmt(pool); renderBounty();
   if (drawer && (view.mode !== 'table' || view.table !== drawer.t || (drawer.kind === 'amt' && !renderAmt()))) closeDrawer();
   if (poolLabel) setLabel(poolLabel, `奖池 ${fmt(pool)}`, 'normal');
@@ -2652,6 +2668,8 @@ async function loadFonts() {
       ring: () => { const t = ringT, g = t && t.ring; return g && { no: t.no, side: g.side, f: +g.f.toFixed(3), len: +(g.head - g.tail).toFixed(3), visible: g.mesh.visible, spill: g.spill.visible, num: g.num.visible ? g.num.userData.key : null }; },
       checks: () => ({ arcs: checkObjs.length, label: checkLabel && checkLabel.visible ? checkLabel.userData.key : null }),
       setLine(line) { const t = myTable || lockT; setPieces(t, line, t.log); refreshBoard(t); },
+      sqAt(f, r) { const t = myTable || lockT, p = screenOf(bpos(t, f, r)), rc = canvasEl.getBoundingClientRect(); return { x: p.x - rc.left, y: p.y - rc.top }; },
+      picked: () => ({ selected: selected ? [selected.f, selected.r] : null, expect: !!(myTable && myTable.expect) }),
       guide: () => !!guide,
       sound: () => SND.on,
       sheet: () => ({ title: $('shTitle').textContent, st: $('shSt').innerText, acts: [...$('shActions').querySelectorAll('button')].map(b => b.innerText) }),
