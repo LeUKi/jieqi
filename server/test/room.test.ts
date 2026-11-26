@@ -111,3 +111,37 @@ test("连接全断了满 1 分钟的观战者从桌边移走，连回来再看",
   r.tick();
   expect(watchers()).toBe(1);
 });
+
+test("排行榜：按赢的局数、拿到的、开过的盲盒排，发红包的人不上榜，变了才推", () => {
+  let now = 1_000;
+  const r = new Room("r", devConfig({ opponent: "bot", sender: "s" }), noEngine, () => now);
+  const a = r.join("a", "阿强"), b = r.join("b", "小红"), c = r.join("c", "小明"), s = r.join("s", "发红包的");
+  r.join("d", "没赢过");
+  Object.assign(a, { wins: 2, got: 66 });
+  Object.assign(b, { wins: 2, got: 80, claimed: true });
+  Object.assign(c, { wins: 0, got: 5, boxes: 3 });
+  Object.assign(s, { wins: 9, got: 0 });
+  r.drain();
+  r.rankOn("a", true);
+  const first = r.drain().filter((e: any) => e.msg.t === "rank");
+  expect(first.length).toBe(1);
+  expect(first[0].to).toBe("a");
+  const m: any = first[0].msg;
+  expect(m.rows.map((x: any) => x.name)).toEqual(["小红", "阿强", "小明"]);
+  expect(m.rows[0]).toEqual({ n: 1, name: "小红", wins: 2, boxes: 0, got: 80, settled: true, me: false });
+  expect(m.rows[1].me).toBe(true);
+  expect(m.rows[2].boxes).toBe(3);
+  expect(m.me).toBeNull();
+  // 没变：不再推；变了：下一秒推
+  now += 1_000;
+  expect(r.drain().some((e: any) => e.msg.t === "rank")).toBe(false);
+  a.wins = 3;
+  now += 1_000;
+  const again: any = r.drain().find((e: any) => e.msg.t === "rank")!.msg;
+  expect(again.rows[0].name).toBe("阿强");
+  // 关上、断线：不再推
+  r.rankOn("a", false);
+  b.wins = 5;
+  now += 1_000;
+  expect(r.drain().some((e: any) => e.msg.t === "rank")).toBe(false);
+});

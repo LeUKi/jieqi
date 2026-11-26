@@ -38,10 +38,9 @@ button.primary:hover{background:#3a4048}
 
 .top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 10px) var(--gr) 0 var(--gl);pointer-events:none}
 .top > *{pointer-events:auto}
-.brand{display:flex;align-items:center;gap:10px;min-width:0;height:48px;padding:0 14px 0 6px;flex:0 1 auto}
-.mark{flex:none;width:36px;height:36px;border-radius:50%;background:#fbfaf7;box-shadow:inset 0 0 0 3px var(--red),0 2px 0 #d9d7d1;display:grid;place-items:center;color:var(--red);font-weight:900;font-size:17px}
-.brand-text{min-width:0}
-h1{margin:0;font-size:16px;font-weight:900;line-height:1.2;white-space:nowrap}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;height:48px;padding:0 14px;flex:0 1 auto}
+.brand-text{min-width:0;overflow:hidden}
+h1{margin:0;font-size:16px;font-weight:900;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brand p{margin:1px 0 0;font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .back{height:48px;padding:0 18px 0 14px;font-size:15px}
 .spacer{flex:1}
@@ -57,6 +56,20 @@ button.danger{background:var(--red);color:#fff}
 button.danger:hover{background:#b93a30}
 .pool{display:flex;align-items:center;gap:9px;height:48px;padding:0 14px 0 9px;flex:none;text-align:left}
 .pool svg{flex:none;display:block}
+.pool .pdiv{width:1px;height:24px;background:#d7dce2;flex:none;margin-left:1px}
+.pool .ptro{color:var(--amber)}
+.rank .rk-sub{margin:2px 0 8px;color:var(--ink-2)}
+@media (max-width:430px){#btnPool small{display:none}#btnPool{gap:6px;padding:0 10px 0 7px}.brand{padding:0 10px}.brand h1{font-size:15px}.rk li{gap:6px;padding:8px 4px}}
+.rk{list-style:none;margin:0;padding:0;font-size:13px}
+.rk li{display:grid;grid-template-columns:22px minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:8px 6px;border-top:1px solid #eceef1;border-radius:8px}
+.rk li .n{color:var(--ink-2);font-variant-numeric:tabular-nums;text-align:center}
+.rk li .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:700}
+.rk li .tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:#eef0f2;color:#6b7280;font-size:11px;font-style:normal;font-weight:600;vertical-align:1px}
+.rk li .st{color:var(--ink-2);white-space:nowrap}
+.rk li b{font-variant-numeric:tabular-nums;color:var(--ink);text-align:right;min-width:3.2em}
+.rk li.me{background:#eaf2fd;border-top-color:transparent}
+.rk li.gap{display:block;padding:2px 0;border:0;text-align:center;color:var(--ink-2);line-height:1}
+.rk li.empty{display:block;border:0;color:var(--ink-2);padding:10px 0}
 .pool b{display:block;font-size:17px;font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums}
 .pool small{display:block;font-size:11.5px;font-weight:500;color:var(--ink-2);font-variant-numeric:tabular-nums}
 
@@ -104,7 +117,7 @@ button.foldbtn{position:relative}
 .foldbtn .fring circle{fill:none;stroke:#22262b;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;opacity:0;transition:opacity .2s}
 /* 被将军：底部那几行上面一条红字，一直在屏幕里 */
 .checktip{position:fixed;z-index:5;left:50%;translate:-50% 0;bottom:16px;max-width:calc(100% - 32px);box-sizing:border-box;padding:8px 16px;border-radius:999px;background:#e5484d;color:#fff;font-size:14px;font-weight:800;box-shadow:0 8px 22px rgba(229,72,77,.3);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:430px){body.tm .rulesbtn .rt{display:none}body.tm .rulesbtn{padding:0 10px}}
+@media (max-width:430px){.rulesbtn .rt{display:none}.rulesbtn{padding:0 10px}}
 .sndbtn{display:grid;place-items:center;width:48px;height:48px;padding:0;flex:none}
 .sndbtn .mute{display:none}.sndbtn.off .mute{display:inline}.sndbtn.off .wave{display:none}.sndbtn.off{color:#8d939b}
 body.tm .sndbtn{width:44px;height:44px}
@@ -415,16 +428,16 @@ body.tm .pool{height:44px}
 
 <header class="top" id="top">
   <div class="brand card" id="brand">
-    <div class="mark" aria-hidden="true">揭</div>
     <div class="brand-text"><h1>混乱揭棋</h1><p id="hallLine">8 张棋桌</p></div>
   </div>
   <button class="back leave" id="btnLeave" hidden aria-haspopup="dialog">离座</button>
   <div class="tnav" id="tNav" hidden><h2 id="shTitle"></h2></div>
   <div class="spacer"></div>
   <button class="icon foldbtn" id="btnFold" hidden aria-label="收起界面，让棋盘大一点"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h4v4M14 10l6-6M8 20H4v-4M4 20l6-6M16 20h4v-4M14 14l6 6M8 4H4v4M4 4l6 6"/></svg><svg class="fring" viewBox="0 0 48 48" aria-hidden="true"><circle id="foldRing" cx="24" cy="24" r="22" pathLength="100"/></svg></button>
-  <button class="pool" id="btnPool" aria-live="polite" aria-label="查看奖池">
+  <button class="pool" id="btnPool" aria-live="polite" aria-label="奖池和排行" aria-expanded="false">
     <svg width="30" height="26" viewBox="0 0 30 26" aria-hidden="true"><rect x="4" y="15" width="24" height="8" rx="2" fill="#bfe0c8" stroke="#3f8a5f" stroke-width="1.5"/><rect x="2" y="9" width="24" height="8" rx="2" fill="#cfe7d6" stroke="#3f8a5f" stroke-width="1.5"/><rect x="5" y="3" width="24" height="8" rx="2" fill="#dff0e4" stroke="#3f8a5f" stroke-width="1.5"/><rect x="15" y="3" width="4" height="8" fill="#fbfaf6"/></svg>
     <span><b id="poolNow">1.80</b><small id="poolScoop">奖池余额</small></span>
+    <i class="pdiv" aria-hidden="true"></i><svg class="ptro" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v5.5a4 4 0 0 1-8 0z"/><path d="M8 6.5H5.2a3 3 0 0 0 3.1 3.6M16 6.5h2.8a3 3 0 0 1-3.1 3.6"/><path d="M12 13.5v3.5M8.5 20h7M10 17h4v3h-4z"/></svg>
   </button>
   <button class="sndbtn" id="btnSnd" aria-pressed="true" aria-label="声音：开"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z" fill="currentColor"/><path class="wave" d="M15.3 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path class="mute" d="M15.6 9.6l4.8 4.8m0-4.8-4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button>
   <button class="rulesbtn" id="btnRules" aria-expanded="false" aria-controls="rules" aria-label="规则"><span class="q" aria-hidden="true">?</span><span class="rt">规则</span></button>
@@ -460,6 +473,12 @@ body.tm .pool{height:44px}
 <section id="rules" class="rules card" hidden aria-label="规则">
   <div class="rules-head"><h3>规则</h3><button class="icon" id="rulesClose" aria-label="关闭"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
   <div id="rulesHow"></div>
+</section>
+
+<section id="rank" class="rules rank card" hidden aria-label="奖池和排行">
+  <div class="rules-head"><h3>奖池和排行</h3><button class="icon" id="rankClose" aria-label="关闭"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+  <p class="rk-sub" id="rankSub"></p>
+  <ol class="rk" id="rankList"></ol>
 </section>
 
 <div id="gate" class="gate card" role="dialog" aria-live="polite"><div id="gateInfo" hidden></div><p id="gateText">正在载入混乱揭棋…</p><button id="gateBtn" class="primary" hidden></button></div>

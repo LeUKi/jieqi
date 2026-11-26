@@ -1320,7 +1320,7 @@ canvasEl.addEventListener('wheel', e => {
   setZoom(zoomLv + dir);
 }, { passive: false });
 window.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (isShown($('emoPick'))) closeEmo(); else if (cancelAll()) { /* 先取消手上的事 */ } else if (isShown($('leaveAsk'))) hideAsk(); else if (isShown($('rules'))) setRules(false); else if (drawer) closeDrawer(); return; }
+  if (e.key === 'Escape') { if (isShown($('emoPick'))) closeEmo(); else if (cancelAll()) { /* 先取消手上的事 */ } else if (isShown($('leaveAsk'))) hideAsk(); else if (isShown($('rules'))) setRules(false); else if (isShown($('rank'))) setRank(false); else if (drawer) closeDrawer(); return; }
   if (e.key === '+' || e.key === '=') { if (lockT) setZoom(zoomLv - 1); else hintPick(); }
   if (e.key === '-') setZoom(zoomLv + 1);
 });
@@ -1565,6 +1565,8 @@ function onHello(m) {
   NET.myId = m.you.id; NET.notes = m.notes || [];
   me.userData.pid = NET.myId; me.userData.name = m.you.name; figs.set(NET.myId, me);
   applyRoom(m.room); onYou(m.you);
+  // 重连：排行榜开着就再要一次
+  if (isShown($('rank'))) send({ t: 'rank', on: true });
   if (!NET.greeted) { NET.greeted = true; for (const n of NET.notes) feed(n, 'me'); }
   // 重连：服务记着你在看哪一桌；这边已经锁着别的桌就再说一声
   if (m.you.watching && !lockT) focusTable(tables[m.you.watching - 1], true);
@@ -1629,6 +1631,7 @@ function onMsg(m) {
     case 'event': onEvent(m); break;
     case 'grab': onGrab(m); break;
     case 'box': showBagPop(m.got, m.n); break;
+    case 'rank': NET.rank = m; renderRank(); break;
     case 'hand': onHand(m); break;
     case 'emote': onEmote(m); break;
     case 'error': onError(m); break;
@@ -1948,7 +1951,7 @@ function pickSheet() {
 const FOLD = { on: false, at: 0, from: 0, was: false, first: false };
 const foldIn = ms => { FOLD.from = performance.now(); FOLD.at = FOLD.from + ms; };
 const foldEligible = () => view.mode === 'table' && !!view.table && zoomLv === 0;
-const foldBlocked = () => !!grabbing || $('shActions').children.length > 0 || isShown($('confirmPop')) || isShown($('leaveAsk')) || isShown($('rules')) || !!drawer || isShown($('emoPick')) || !!guide || isShown($('gate'));
+const foldBlocked = () => !!grabbing || $('shActions').children.length > 0 || isShown($('confirmPop')) || isShown($('leaveAsk')) || isShown($('rules')) || isShown($('rank')) || !!drawer || isShown($('emoPick')) || !!guide || isShown($('gate'));
 function setFolded(on) {
   if (FOLD.on === on) return; FOLD.on = on;
   document.body.classList.toggle('folded', on); $('btnUnfold').hidden = !on;
@@ -2030,6 +2033,7 @@ function openDrawer(kind, sd) {
   if (!view.table || view.mode !== 'table') return;
   drawer = { kind, sd, t: view.table }; moreOpen = kind === 'log'; amtOpen = kind === 'amt' ? sd : null; amtT = view.table; amtKey = '';
   if (isShown($('rules'))) setRules(false);
+  if (isShown($('rank'))) setRank(false);
   $('amtPane').hidden = kind !== 'amt'; $('logPane').hidden = kind !== 'log';
   if (kind === 'log') { $('drTitle').textContent = '对局记录'; logDirty = true; } else if (!renderAmt(true)) { closeDrawer(); return; }
   syncDrawerTriggers();
@@ -2311,7 +2315,7 @@ function renderRules() {
   el.innerHTML = html;
   el.querySelectorAll('details').forEach((d, i) => { if (open[i]) d.open = true; });
 }
-function setRules(on) { if (on) { closeDrawer(); renderRules(); } setShown($('rules'), on, POSE.drop); $('btnRules').setAttribute('aria-expanded', String(on)); }
+function setRules(on) { if (on) { closeDrawer(); renderRules(); if (isShown($('rank'))) setRank(false); } setShown($('rules'), on, POSE.drop); $('btnRules').setAttribute('aria-expanded', String(on)); }
 $('rulesHow').addEventListener('click', e => {
   if (e.target.closest('#btnGuide')) { setRules(false); if (!startGuide(view.mode === 'table' ? view.table : null)) feed('走到一张轮到真人走棋的棋桌边，再看怎么提建议', 'me'); return; }
   if (e.target.closest('#btnClaim')) askCard('现在领取？', '领取后，本红包内获胜和盲盒不再发放奖励。不领取也可以，截止时自动发放。', '领取', '暂不领取', () => send({ t: 'claim' }), 'claim'); });
@@ -2377,7 +2381,7 @@ function renderAmt(force) {
 function setAmt(sd) { if (sd) openDrawer('amt', sd); else if (drawer && drawer.kind === 'amt') closeDrawer(); }
 function hudTick() {
   syncPutDown(); stepFold(); placeCheckTip();
-  $('poolNow').textContent = fmt(pool); renderBounty();
+  $('poolNow').textContent = fmt(pool); renderBounty(); if (isShown($('rank'))) $('rankSub').textContent = `奖池余额 ${fmt(pool)}。按赢的局数排，一样多按拿到的排`;
   if (drawer && (view.mode !== 'table' || view.table !== drawer.t || (drawer.kind === 'amt' && !renderAmt()))) closeDrawer();
   if (poolLabel) setLabel(poolLabel, `奖池 ${fmt(pool)}`, 'normal');
   const r = NET.room, playing = r ? r.tables.filter(x => x.playing).length : 0, watching = r ? r.tables.reduce((a, x) => a + x.watchers, 0) : 0;
@@ -2390,7 +2394,22 @@ function hudTick() {
 // 页面切到后台、回到前台告诉服务（离开页面超过 1 分钟，持有的盲盒作废）
 document.addEventListener('visibilitychange', () => { send({ t: 'visible', on: !document.hidden }); if (!document.hidden) checkAlive(); });
 $('btnBackTo').addEventListener('click', () => setZoom(0));
-$('btnPool').addEventListener('click', () => setRules(!isShown($('rules'))));
+$('btnPool').addEventListener('click', () => setRank(!isShown($('rank'))));
+$('rankClose').addEventListener('click', () => setRank(false));
+// ---------- 排行榜：点顶栏的奖池（右边有个奖杯）打开。打开时服务推榜，变了再推（最多每秒一次），关上就不推 ----------
+// 按赢的局数排，一样多按拿到的；每行：名次、名字（结算了的后面写「已结算」）、赢几局、开过几个盲盒（中没中不写）、拿到多少
+function setRank(on) {
+  if (on) { if (isShown($('rules'))) setRules(false); closeDrawer(); renderRank(); }
+  setShown($('rank'), on, POSE.drop); $('btnPool').setAttribute('aria-expanded', String(on));
+  send({ t: 'rank', on });
+}
+function renderRank() {
+  $('rankSub').textContent = `奖池余额 ${fmt(pool)}。按赢的局数排，一样多按拿到的排`;
+  const r = NET.rank; if (!r) return;
+  const li = x => `<li class="${x.me ? 'me' : ''}"><span class="n">${x.n}</span><span class="nm">${esc(x.name)}${x.settled ? '<i class="tag">已结算</i>' : ''}</span><span class="st">赢 ${x.wins} 局${x.boxes ? ` · 盲盒 ${x.boxes} 个` : ''}</span><b>${fmt(x.got)}</b></li>`;
+  const html = !r.rows.length ? '<li class="empty">还没有人赢棋</li>' : r.rows.map(li).join('') + (r.me ? `<li class="gap">⋯</li>${li(r.me)}` : '');
+  const el = $('rankList'); if (el._html !== html) { el._html = html; el.innerHTML = html; }
+}
 $('btnRules').addEventListener('click', () => setRules(!isShown($('rules'))));
 $('btnSnd').addEventListener('click', () => { SND.set(!SND.on); renderSnd(); });
 $('props').addEventListener('click', e => { if (e.target.closest('#guideOk')) endGuide(true); });

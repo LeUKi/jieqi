@@ -77,6 +77,8 @@ export interface Player extends PlayerMoney {
   rtt: number;
   /** 盲盒分到的零头（不到 1 个最小单位的先攒着） */
   frac: number;
+  /** 开过几个盲盒（中没中都算，排行榜写；旧存档没有） */
+  boxes?: number;
   /** 最近发的表情和消息 */
   emotes: { at: number; e: string }[];
 }
@@ -174,6 +176,8 @@ const EMOTE_IDS = new Set(["e:good", "e:smile", "e:wow", "e:ask", "e:sweat", "e:
 const GRAB_MS = 4_000;
 const GRAB_MIN_REACTION = 250;
 const GRAB_GRACE = 400;
+/** 排行榜列前几名（自己不在里面时另外一行） */
+const RANK_TOP = 20;
 const HIDDEN_VOID_MS = 60_000;
 const SIDE_NAME = ["红方", "黑方"];
 
@@ -191,6 +195,10 @@ export class Room {
   paused = false;
   private summaryDirty = false;
   private summaryAt = 0;
+  /** 开着排行榜的人：每秒看一次，榜变了才发给他 */
+  private rankWatch = new Set<string>();
+  private rankSent = new Map<string, string>();
+  private rankAt = 0;
   /** 要写进存档的 */
   dirty = { room: true, players: new Set<string>(), tables: new Set<number>() };
   archive: ArchivedGame[] = [];
@@ -224,6 +232,10 @@ export class Room {
       this.summaryDirty = false;
       this.summaryAt = this.now();
       this.events.push({ to: "all", msg: this.summary() });
+    }
+    if (this.rankWatch.size && this.now() - this.rankAt >= 1_000) {
+      this.rankAt = this.now();
+      this.pushRank();
     }
     const e = this.events;
     this.events = [];
@@ -288,6 +300,40 @@ export class Room {
   offline(pid: string) {
     const p = this.players.get(pid);
     if (p) p.offSince ??= this.now();
+    this.rankOn(pid, false);
+  }
+
+  // ---------- 排行榜：按赢的局数，一样多按拿到的，再按开过的盲盒；发红包的人不上榜 ----------
+
+  /** 打开（true）或关上排行榜；打开时下一次发消息就把榜发过去 */
+  rankOn(pid: string, on: boolean) {
+    if (on && this.players.has(pid)) {
+      this.rankWatch.add(pid);
+      this.rankSent.delete(pid);
+      this.rankAt = 0;
+    } else {
+      this.rankWatch.delete(pid);
+      this.rankSent.delete(pid);
+    }
+  }
+
+  ranking() {
+    return [...this.players.values()]
+      .filter((p) => p.id !== this.cfg.sender && (p.wins > 0 || (p.boxes ?? 0) > 0))
+      .sort((a, b) => b.wins - a.wins || b.got - a.got || (b.boxes ?? 0) - (a.boxes ?? 0) || a.name.localeCompare(b.name));
+  }
+
+  private pushRank() {
+    const list = this.ranking();
+    const row = (p: Player, i: number, pid: string) => ({ n: i + 1, name: p.name, wins: p.wins, boxes: p.boxes ?? 0, got: p.got, settled: p.claimed, me: p.id === pid });
+    for (const pid of this.rankWatch) {
+      const at = list.findIndex((p) => p.id === pid);
+      const msg = { t: "rank", rows: list.slice(0, RANK_TOP).map((p, i) => row(p, i, pid)), me: at >= RANK_TOP ? row(list[at], at, pid) : null, total: list.length };
+      const key = JSON.stringify(msg);
+      if (this.rankSent.get(pid) === key) continue;
+      this.rankSent.set(pid, key);
+      this.send(pid, msg);
+    }
   }
 
   setRtt(pid: string, ms: number) {
@@ -774,6 +820,13 @@ export class Room {
     }
     const empty = owners.filter((o) => !gone.includes(o) && !idle.includes(o) && !opened.got.has(o));
     for (const o of empty) this.send(o, { t: "box", no: t.no, got: 0, n: all.filter((b) => b.owner === o).length });
+    // 开过几个盲盒：中没中都算（作废的不算）
+    for (const o of [...opened.got.keys(), ...empty]) {
+      const p = this.players.get(o);
+      if (!p) continue;
+      p.boxes = (p.boxes ?? 0) + all.filter((b) => b.owner === o).length;
+      this.markP(p);
+    }
     if (empty.length) parts.push(`${names(empty)} 未中奖`);
     if (gone.length) parts.push(`${names(gone)} 中途离开，盲盒作废`);
     if (idle.length) parts.push(`${names(idle)} 最后 5 步没有提建议，盲盒作废`);

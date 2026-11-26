@@ -18,6 +18,7 @@
 //   { t: "bot" }            坐着等对手（或对局中对方离开了）时叫电脑来下
 //   { t: "claim" }          现在领取
 //   { t: "voucher" }        再要一张最新的凭证
+//   { t: "rank", on }       打开、关上排行榜（打开时推 { t: "rank", rows, me, total }，变了再推，最多每秒一次）
 //   { t: "resign" }         认输
 //   { t: "advise", table, from, to }   推荐一步（同一步再发一次是取消）
 //   { t: "touch", table, from }        棋手拿起一个子（大家看得到手停在哪；之后推荐这个子的不得盲盒）
@@ -347,6 +348,7 @@ export function startServer(opts: ServerOptions = {}) {
         else if (m.t === "grab" && m.table && (m.side === 0 || m.side === 1)) room.grab(id, m.table, m.side);
         else if (m.t === "emote" && typeof m.e === "string") room.emote(id, m.e);
         else if (m.t === "visible") room.visible(id, !!m.on);
+        else if (m.t === "rank") room.rankOn(id, !!m.on);
         else if (m.t === "pong" && ws.data.ping && m.n === ws.data.ping.n) {
           room.setRtt(id, Date.now() - ws.data.ping.at);
           ws.data.ping = null;
