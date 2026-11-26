@@ -37,6 +37,7 @@ import { Room, type RoomConfig } from "./room";
 import { loadOrCreateKey, writeJudgeBundle } from "./judge-bundle";
 import { Store } from "./store";
 import { Signer } from "./voucher";
+import { readFileSync, statSync } from "node:fs";
 
 const DEV = process.env.DEV === "1";
 const ENGINE = process.env.JQENGINE ?? new URL("../../target/release/jqengine", import.meta.url).pathname;
@@ -86,6 +87,30 @@ export interface ServerOptions {
 
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
 
+// 网页脚本的版本：所有 .js 的内容指纹。index.html 里的脚本地址带上 ?v=版本，app.js 引的模块用 import map 也带上，
+// 发新版后浏览器和 Cloudflare 认的是新地址（Cloudflare 会把短缓存改成 4 小时，不带版本时新网页会配上旧脚本）。
+// 带版本的文件可以长缓存。按修改时间判断要不要重算，本机改了文件刷新就是新的。
+function webVersions(dir: string) {
+  let stamp = "", ver = "", files: string[] = [];
+  return () => {
+    const list = [...new Bun.Glob("**/*.js").scanSync(dir)].sort();
+    const now = list.map((p) => `${p}:${statSync(`${dir}/${p}`).mtimeMs}`).join("|");
+    if (now !== stamp) {
+      const h = new Bun.CryptoHasher("sha1");
+      for (const p of list) { h.update(p); h.update(readFileSync(`${dir}/${p}`)); }
+      stamp = now; ver = h.digest("hex").slice(0, 10); files = list;
+    }
+    return { ver, files };
+  };
+}
+/** 给网页里本站的脚本加上版本，模块前面放一个 import map */
+export function versionedHtml(html: string, ver: string, files: string[]): string {
+  const map = { imports: Object.fromEntries(files.map((p) => [`./${p}`, `./${p}?v=${ver}`])) };
+  return html
+    .replace(/(<script\b[^>]*\bsrc=")([\w./-]+\.js)(")/g, `$1$2?v=${ver}$3`)
+    .replace(/<script type="module"/, `<script type="importmap">${JSON.stringify(map)}</script>\n<script type="module"`);
+}
+
 export function startServer(opts: ServerOptions = {}) {
   const dev = opts.dev ?? DEV;
   const log = opts.log ?? ((l: string) => console.log(l));
@@ -94,6 +119,7 @@ export function startServer(opts: ServerOptions = {}) {
   const infos = opts.site ? new HongbaoInfos(opts.site, { fetch: opts.fetch }) : null;
   const HB = "https://hb.lafi.sh";
   const sdkSite = opts.site?.startsWith("https://") ? new URL(opts.site).origin : null;
+  const webVer = opts.web ? webVersions(opts.web) : null;
   const rooms = new Map<string, Room>();
   const store = opts.store ?? null;
   // 启动：没结束的红包都读回来（在下的局接着走钟，电脑接着下）
@@ -264,10 +290,18 @@ export function startServer(opts: ServerOptions = {}) {
         if (!rel.includes("..") && /^\/[\w./-]+$/.test(rel)) {
           const ext = rel.slice(rel.lastIndexOf("."));
           const f = Bun.file(opts.web + rel);
-          const headers = { "content-type": TYPES[ext], "cache-control": ext === ".html" ? "no-cache" : "public, max-age=300" };
-          // SDK 只和加载它的那个站说话：网页写的是 hb.lafi.sh 的，Stage 等别的红包站换成那个站的
-          if (ext === ".html" && sdkSite && sdkSite !== HB)
-            return f.exists().then(async (ok) => (ok ? new Response((await f.text()).replaceAll(`${HB}/sdk/`, `${sdkSite}/sdk/`), { headers }) : new Response("没有这个文件", { status: 404 })));
+          const v = webVer?.();
+          // 带着当前版本的脚本长缓存；网页本身和别的文件每次都问一下
+          const fresh = ext === ".js" && !!v && url.searchParams.get("v") === v.ver;
+          const headers = { "content-type": TYPES[ext], "cache-control": fresh ? "public, max-age=31536000, immutable" : ext === ".html" || ext === ".js" ? "no-cache" : "public, max-age=300" };
+          if (ext === ".html")
+            return f.exists().then(async (ok) => {
+              if (!ok) return new Response("没有这个文件", { status: 404 });
+              let html = await f.text();
+              // SDK 只和加载它的那个站说话：网页写的是 hb.lafi.sh 的，Stage 等别的红包站换成那个站的
+              if (sdkSite && sdkSite !== HB) html = html.replaceAll(`${HB}/sdk/`, `${sdkSite}/sdk/`);
+              return new Response(v ? versionedHtml(html, v.ver, v.files) : html, { headers });
+            });
           return f.exists().then((ok) => (ok && TYPES[ext] ? new Response(f, { headers }) : new Response("没有这个文件", { status: 404 })));
         }
       }
