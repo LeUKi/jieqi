@@ -93,7 +93,8 @@ const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".j
 function webVersions(dir: string) {
   let stamp = "", ver = "", files: string[] = [];
   return () => {
-    const list = [...new Bun.Glob("**/*.js").scanSync(dir)].sort();
+    // judge/ 是给红包站取的判定器，每次启动重签，不算进网页的版本
+    const list = [...new Bun.Glob("**/*.js").scanSync(dir)].filter((p) => !p.startsWith("judge/")).sort();
     const now = list.map((p) => `${p}:${statSync(`${dir}/${p}`).mtimeMs}`).join("|");
     if (now !== stamp) {
       const h = new Bun.CryptoHasher("sha1");
