@@ -1,4 +1,4 @@
-// 全乱揭棋：游戏在作者的服务上跑（大厅、棋桌、电脑、记账），判定器只验服务签的凭证。
+// 混乱揭棋：游戏在作者的服务上跑（大厅、棋桌、电脑、记账），判定器只验服务签的凭证。
 // 做法见开发包 AGENTS.md「中大型游戏：游戏放在自己的服务上」；规则和数见 hb 仓库 docs/jieqi-design.md 第 1 节。
 //
 // 凭证：jq2.<开放时间毫秒>.<LINUX DO ID>.<累计最小单位>.<胜数>.<领取 0|1>.<钥匙>.<签名>
@@ -9,8 +9,8 @@
 /** @typedef {import("./judge").Submission} Submission */
 
 export const meta = {
-  name: "全乱揭棋",
-  description: "大厅里 1–8 张棋桌，和电脑或真人下全乱揭棋，赢一局拿一份；观战提建议得盲盒",
+  name: "混乱揭棋",
+  description: "大厅里 1–8 张棋桌，和电脑或真人下混乱揭棋，赢一局拿一份；观战提建议得盲盒",
   page: "https://jieqi.lafi.sh/",
   points: true,
 };
@@ -49,9 +49,12 @@ export const params = [
 ];
 
 export const hongbao = {
+  title: "混乱揭棋",
+  total: { default: 10000 },
+  prompt: "在大厅里下棋，赢了网页会自动替你提交",
   deadline: { value: 3, unit: "hours" },
   pageAutoOpen: true,
-  note: "[进入全乱揭棋大厅](#附带网页)\n全乱揭棋：除将、帅外的 30 个棋子红黑混合，背面朝上随机摆放。暗子由所在半边的一方走，第一步按所在位置的棋子走法，走后翻开；翻开为哪方的棋子，就归哪方。双方都可以吃任何暗子，吃掉时翻开，是自己的棋子也照样拿掉。吃掉对方的将（帅）即获胜。\n每局获胜可得一次奖励，金额在开局前确定，逐次增加；另有连胜、吃子、悬赏加成。观战时提的建议被采用，可得盲盒。\n截止时未发放的部分退回发红包的人。",
+  note: "[进入混乱揭棋大厅](#附带网页)\n混乱揭棋：除将、帅外的 30 个棋子红黑混合，背面朝上随机摆放。暗子由所在半边的一方走，第一步按所在位置的棋子走法，走后翻开；翻开为哪方的棋子，就归哪方。双方都可以吃任何暗子，吃掉时翻开，是自己的棋子也照样拿掉。吃掉对方的将（帅）即获胜。\n每局获胜可得一次奖励，金额在开局前确定，逐次增加；另有连胜、吃子、悬赏加成。观战时提的建议被采用，可得盲盒。\n截止时未发放的部分退回发红包的人。",
 };
 
 /** 每人最多（最小单位） */
@@ -76,6 +79,9 @@ const money = (hb, v) => {
   return `${(v * Number(step)).toFixed(d)} ${hb.unit ?? "LDC"}`;
 };
 
+/** 截止前多少分钟起不开新局（和服务的 hongbao.ts 一样） */
+const CLOSE_MIN = { "20": 12, "30": 15, "60": 25 };
+
 export function explain(params, hb) {
   const cap = capOf(params, hb.total);
   const fmt = (v) => money(hb, v);
@@ -83,12 +89,19 @@ export function explain(params, hb) {
   const per = ({ "20": 64, "30": 56, "60": 44 }[params.limit] ?? 56) * params.tables / 8;
   const lv = `电脑 ${params.level ?? "2"} 级`;
   const who = params.bot === false ? "只和真人下" : params.botOnly ? `只和电脑下，${lv}` : `坐下的人可以选等真人或和电脑下，${lv}`;
+  const close = `截止前 ${CLOSE_MIN[params.limit] ?? 15} 分钟起不开新局`;
   const summary = [
     `每人最多拿 ${fmt(cap)}。第 1 胜 ${fmt(first)}，逐次增加，第 ${params.wins} 胜 ${fmt(last)}`,
-    `${params.bonus ? `另有连胜、吃子、悬赏加成，每局最多 ${fmt(addCap(cap, params.bonus))}；` : ""}奖池发完即结束`,
+    params.bonus ? `另有连胜、吃子、悬赏加成，每局最多 ${fmt(addCap(cap, params.bonus))}；${close}` : `奖池发完即结束；${close}`,
     `${params.tables} 张棋桌，一小时最多约 ${Math.round(per)} 局。${who}`,
   ];
-  return { summary, warnings: {} };
+  const hints = {}, warnings = {};
+  if (params.cap == null) hints.cap = `不填就是 ${fmt(cap)}（奖池的 1/30），底价、加成、盲盒加在一起算`;
+  const people = cap > 0 ? Math.floor(hb.total / cap) : 0;
+  if (people > 0 && people < 10) warnings.cap = `大约 ${people} 人赢满就能把奖池领完`;
+  if (params.bot === false) warnings.bot = "人少时要等对手；没下过象棋的人很难赢";
+  else if (params.level === "1") warnings.level = "1 级电脑随手走也常能赢，奖池会发得很快";
+  return { summary, hints, warnings };
 }
 
 // 正式公钥。换钥匙要发新版本，旧钥匙留到用它开放的红包都结束
@@ -107,7 +120,7 @@ export async function judge(submission, tools) {
   const { input, user, hongbao: hb, player, params } = submission;
   const fmt = (v) => `${tools.money.format(v)} ${hb.unit ?? "LDC"}`;
   const parts = VOUCHER.exec(input);
-  if (!parts) return { message: "请在全乱揭棋大厅里对局，获胜后网页会自动提交" };
+  if (!parts) return { message: "请在混乱揭棋大厅里对局，获胜后网页会自动提交" };
   const [, openedAt, id, cumText, winsText, claimText, kid, signature] = parts;
   if (!Object.hasOwn(PUBLIC_KEYS, kid)) return { message: "这张凭证的钥匙已经停用，请回到大厅重新提交" };
   if (Number(openedAt) !== hb.openedAt) return { message: "这张凭证不是这个红包的" };

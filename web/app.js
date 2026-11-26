@@ -1,4 +1,4 @@
-// 全乱揭棋：棋房网页。画面（白模大厅、橡皮泥小人、能拉长的手、棋桌、镜头、停靠条）来自小样第 34 版；
+// 混乱揭棋：棋房网页。画面（白模大厅、橡皮泥小人、能拉长的手、棋桌、镜头、停靠条）来自小样第 34 版；
 // 状态全听服务的（WebSocket）：谁坐哪、局面、走子、建议、悬赏、盲盒、抢座、表情。设计稿：hb 仓库 docs/jieqi-design.md 第 1、3 节。
 import { Pos, sq, fileOf, rankOf, homeKind } from './rules.js';
 import { BOUNTIES, statsOf } from './bounty.js';
@@ -1657,7 +1657,7 @@ function infoHTML() {
   if (NETCFG.pay.bonus) rows.push(['加成', '连胜、吃车马炮、悬赏，赢了才发']);
   rows.push(['观战', '可以给棋手提建议，被采用得盲盒']);
   const who = h && h.sender, av = who && who.avatar ? `<img src="${esc(who.avatar)}" alt="">` : `<span>${esc(((who && who.name) || '红')[0])}</span>`;
-  const head = who ? `<div class="hbwho"><i class="av">${av}</i><div><b>${esc(who.name)} 发的红包</b><small>全乱揭棋 · ${NETCFG.tables || 8} 张棋桌</small></div></div>` : '';
+  const head = who ? `<div class="hbwho"><i class="av">${av}</i><div><b>${esc(who.name)} 发的红包</b><small>混乱揭棋 · ${NETCFG.tables || 8} 张棋桌</small></div></div>` : '';
   return `<div class="hbinfo">${head}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
 }
 function gate(text, btn, onBtn) {
@@ -1672,21 +1672,21 @@ function gate(text, btn, onBtn) {
 }
 const ungate = () => hideEl($('gate'), POSE.drop);
 async function startHb() {
-  if (!window.hb) { gate('请在红包页里打开全乱揭棋'); return; }
+  if (!window.hb) { gate('请在红包页里打开混乱揭棋'); return; }
   gate('正在接上红包页…');
   const r = await hb.ready();
   HB.info = r.hongbao; cfgFromHongbao(r.hongbao);
   const m = await hb.me();
-  if (!m.signedIn) { gate('登录后进入全乱揭棋', '登录', () => hb.login()); if (!NET.meHooked) { NET.meHooked = true; hb.on('me', x => { if (x.signedIn && !NET.wanted) startHb(); }); } return; }
+  if (!m.signedIn) { gate('登录后进入混乱揭棋', '登录', () => hb.login()); if (!NET.meHooked) { NET.meHooked = true; hb.on('me', x => { if (x.signedIn && !NET.wanted) startHb(); }); } return; }
   if (m.open === false && m.why === 'not_in_scope') { gate('你不在这个红包的领取范围内'); return; }
-  gate(HB.info ? '' : '进入全乱揭棋大厅，可以下棋、观战，也可以给棋手提建议', '进入大厅', () => connect());
+  gate(HB.info ? '' : '进入混乱揭棋大厅，可以下棋、观战，也可以给棋手提建议', '进入大厅', () => connect());
 }
 async function identify(nonce) {
   const id = await hb.identity({ nonce });
   if (!id.identified) {
     NET.wanted = false; if (NET.ws) NET.ws.close();
-    if (id.reason === 'login') gate('登录后进入全乱揭棋', '登录', () => hb.login());
-    else gate(id.reason === 'denied' ? '需要允许全乱揭棋确认你的身份，才能进入大厅' : id.message || '身份确认没有完成，请重试', '重试', () => connect());
+    if (id.reason === 'login') gate('登录后进入混乱揭棋', '登录', () => hb.login());
+    else gate(id.reason === 'denied' ? '需要允许混乱揭棋确认你的身份，才能进入大厅' : id.message || '身份确认没有完成，请重试', '重试', () => connect());
     return;
   }
   send({ t: 'auth', token: id.token });
@@ -2073,7 +2073,7 @@ const RULE_PAY = () => `<b>奖励</b>：每局获胜可得一次奖励，金额�
 const RULE_GRAB = '<b>抢座</b>：一局结束后座位空出时，桌边的观战者均可抢座，先点者入座。';
 const RULE_ADV = () => `<b>观战</b>：没有座位时可在桌边观战，给轮到的一方提建议：点选棋子和落点，就是建议他这一步这样走；认同别人的建议，点那张卡片上的「同意」。棋手采用了你的建议，你获得 1 个盲盒，记在该棋手名下；该棋手本局获胜后开启，可能获得奖励，也可能未中奖，越接近终局中奖概率越高。须留在本桌直到本局结束，中途离开则盲盒作废。<button class="guidebtn" id="btnGuide">看一遍怎么提建议</button><br>${RULE_GRAB}`;
 const RULE_MORE = () => { const u = UNIT(), v = n => fmt(Math.floor(n * u)); return `<details><summary>详细规则</summary>${NETCFG.pay.bonus ? `<p><b>悬赏</b>：每局开始时抽取 3 条悬赏，先完成的一方获得，该方本局获胜后发放；电脑完成的悬赏作废。完成一条后补充一条新的。★ ${v(3)}，★★ ${v(6)}，★★★ ${v(10)}，★★★★ ${v(20)}。</p><p><b>加成</b>：连胜从第 2 局起每局 +${v(2)}，最多 +${v(8)}；失败或对局未结束即离座，连胜中断。每吃掉对方一个车、马、炮 +${v(1)}。每局加成上限 ${v(ADD_MAX)}。</p>` : ''}'<p><b>盲盒</b>：中奖概率开局约 30%，越接近终局越高，最高 90%；吃子的着法略高，绝杀的着法必中。一局所有盲盒合计最多为该局获胜奖励的 30%，中奖者按盲盒大小分配；随机数由本局公开的洗牌种子计算，对局结束后可复核。离开本桌、离开页面超过 1 分钟、最后 5 步没有提建议，盲盒作废，作废部分留在奖池。</p>'<p><b>对局保障</b>：每局开始时，先从奖池中预留双方本局可得的最高金额；余额不足时不能开始新的一局。</p><p><b>每步限时</b>：每步 ${Math.round((NETCFG.moveMs || 30000) / 1000)} 秒，超时就离开座位。对局中有人离开座位，这局暂停：桌边的人坐下就接着下，刚离开的人也能坐回去${NETCFG.opponent === 'either' ? '，剩下的一方也可以改成和电脑下' : ''}。双方都离开了，本局不计胜负。</p><p><b>收场</b>：临近截止时不再开新局，截止时未下完的对局不计胜负。截止前未领取的奖励由红包站统一发放。</p></details>`; };
-const RULE_JQ = '<b>全乱揭棋</b>：除将、帅外的 30 个棋子红黑混合，背面朝上随机摆放。暗子由所在半边的一方走，第一步按所在位置的棋子走法，走后翻开；翻开为哪方的棋子，就归哪方。双方都可以吃任何暗子，吃掉时翻开，是自己的棋子也照样拿掉。吃掉对方的将（帅）即获胜。';
+const RULE_JQ = '<b>混乱揭棋</b>：除将、帅外的 30 个棋子红黑混合，背面朝上随机摆放。暗子由所在半边的一方走，第一步按所在位置的棋子走法，走后翻开；翻开为哪方的棋子，就归哪方。双方都可以吃任何暗子，吃掉时翻开，是自己的棋子也照样拿掉。吃掉对方的将（帅）即获胜。';
 // 停靠条的内容：状态一行，主按钮，方案为空时的提示，⋯ 里的说明和演示
 const BOX_SVG = '<svg width="15" height="15" viewBox="0 0 56 56" aria-hidden="true"><rect x="8" y="22" width="40" height="29" rx="5" fill="#c8372d"/><rect x="4" y="12" width="48" height="13" rx="4" fill="#e04a3e"/><rect x="4" y="22" width="48" height="3" fill="#f2c14e"/></svg>';
 const HALL_HOW = () => RULE_JQ + '<br>' + RULE_PAY() + '<br>' + RULE_ADV() + RULE_MORE();
@@ -2381,7 +2381,7 @@ function hudTick() {
   if (drawer && (view.mode !== 'table' || view.table !== drawer.t || (drawer.kind === 'amt' && !renderAmt()))) closeDrawer();
   if (poolLabel) setLabel(poolLabel, `奖池 ${fmt(pool)}`, 'normal');
   const r = NET.room, playing = r ? r.tables.filter(x => x.playing).length : 0, watching = r ? r.tables.reduce((a, x) => a + x.watchers, 0) : 0;
-  $('hallLine').textContent = !r ? '全乱揭棋大厅' : D.W < 720 ? `${playing} 桌对局中 · ${watching} 人观战` : `${tables.length} 张棋桌 · ${playing} 桌对局中 · ${watching} 人观战`;
+  $('hallLine').textContent = !r ? '混乱揭棋大厅' : D.W < 720 ? `${playing} 桌对局中 · ${watching} 人观战` : `${tables.length} 张棋桌 · ${playing} 桌对局中 · ${watching} 人观战`;
   tables.forEach(refreshLabel);
   renderSheet(false); if (logDirty) renderLog(); if (propsDirty) renderProps();
   // 自己在下棋、缩出去看别处：轮到你走时自动回到台面

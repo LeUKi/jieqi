@@ -1,7 +1,7 @@
 {
   "$schema": "./simulate.schema.json",
   "hongbao": {
-    "title": "全乱揭棋",
+    "title": "混乱揭棋",
     "total": 10000
   },
   "submissions": [

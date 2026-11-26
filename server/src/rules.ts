@@ -1,4 +1,4 @@
-// 全乱揭棋的规则（TypeScript 版），和 Rust 版（src/pos.rs、src/rules.rs）一模一样，
+// 混乱揭棋的规则（TypeScript 版），和 Rust 版（src/pos.rs、src/rules.rs）一模一样，
 // 由 test/rules.test.ts 拿 Rust 随机下的几百局逐步对照。服务用它判走子；网页也能拿公开局面算能走的格子。
 //
 // 棋盘 9 列 × 10 行，格子编号 = 行 × 9 + 列，红方在 0–4 行。

@@ -171,7 +171,7 @@
       "input": "我赢了",
       "expect": {
         "add": 0,
-        "message": "请在全乱揭棋大厅里对局，获胜后网页会自动提交"
+        "message": "请在混乱揭棋大厅里对局，获胜后网页会自动提交"
       }
     },
     {
@@ -231,6 +231,24 @@
           }
         }
       ]
+    },
+    {
+      "name": "三方积分红包：按积分的最小单位记",
+      "input": "jq2.1792810800000.10000.6.1.0.k1.0dQrzJnLkwsQ8R85D64qcGgUWF7NYUWGUZmOY3ONXtkbdx4Nm55FhKs6ToSa5Oy0uTseR4FX30ilrf-ireJXKg",
+      "hongbao": {
+        "total": 3000,
+        "points": {
+          "name": "星星",
+          "unit": "星星",
+          "step": "1"
+        }
+      },
+      "expect": {
+        "add": 6,
+        "pending": 6,
+        "settled": null,
+        "message": "记上 6 星星，累计 6 星星"
+      }
     }
   ]
 }

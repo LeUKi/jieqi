@@ -2,7 +2,7 @@
 name = "jieqi"
 version = "0.1.0"
 edition = "2021"
-description = "全乱揭棋：裁判（规则）和电脑棋手（不偷看暗子），自对弈训练"
+description = "混乱揭棋：裁判（规则）和电脑棋手（不偷看暗子），自对弈训练"
 license = "MIT"
 
 [dependencies]

@@ -250,7 +250,7 @@ export function startServer(opts: ServerOptions = {}) {
     const info = await infos.get(c.hongbao);
     if (info === null) return send(ws, { t: "denied", why: "unavailable", message: "暂时读不到红包信息，请稍后再试" });
     if (info === "missing" || info.status === "draft") return send(ws, { t: "denied", why: "missing", message: "没有这个红包" });
-    if (info.judge?.id !== opts.judge) return send(ws, { t: "denied", why: "missing", message: "这个红包不是全乱揭棋" });
+    if (info.judge?.id !== opts.judge) return send(ws, { t: "denied", why: "missing", message: "这个红包不是混乱揭棋" });
     if (!inScope(info.scope, c)) {
       send(ws, { t: "denied", why: "not_in_scope", message: "你不在这个红包的领取范围内" });
       return ws.close(4003, "not_in_scope");
@@ -306,7 +306,7 @@ export function startServer(opts: ServerOptions = {}) {
           return f.exists().then((ok) => (ok && TYPES[ext] ? new Response(f, { headers }) : new Response("没有这个文件", { status: 404 })));
         }
       }
-      return new Response("全乱揭棋服务", { status: 404 });
+      return new Response("混乱揭棋服务", { status: 404 });
     },
     websocket: {
       open(ws) {
@@ -419,5 +419,5 @@ if (import.meta.main) {
       store.close();
       process.exit(0);
     });
-  console.log(`全乱揭棋服务：http://localhost:${s.server.port}（DEV=${DEV ? 1 : 0}，红包站 ${env.SITE ?? "https://hb.lafi.sh"}，网页 ${env.PAGE ?? "未设"}，判定器 ${env.JUDGE_ID ?? "未设"}）`);
+  console.log(`混乱揭棋服务：http://localhost:${s.server.port}（DEV=${DEV ? 1 : 0}，红包站 ${env.SITE ?? "https://hb.lafi.sh"}，网页 ${env.PAGE ?? "未设"}，判定器 ${env.JUDGE_ID ?? "未设"}）`);
 }

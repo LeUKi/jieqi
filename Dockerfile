@@ -1,4 +1,4 @@
-# 全乱揭棋服务：电脑棋手（Rust，jqengine）+ 游戏服务（Bun）+ 网页（web/）。
+# 混乱揭棋服务：电脑棋手（Rust，jqengine）+ 游戏服务（Bun）+ 网页（web/）。
 # 构建：docker build -t jieqi .   运行：见 deploy/compose.yml
 # 服务器是 ARM（arm64），在 Apple 芯片的 Mac 上构建出来就是 arm64。
 
