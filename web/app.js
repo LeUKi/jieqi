@@ -1239,9 +1239,10 @@ canvasEl.addEventListener('pointerdown', e => {
         // 先看点的是不是拿起的子能去的点：吃自己的暗子时，点的虽然是自己的子，也是走这一步，不是换一个子拿
         const mv0 = selected && myTurn() && legal.find(m => m.f === hit.f && m.r === hit.r);
         if (mv0) { playMine(mv0); gesture = { type: 'none' }; return; }
-        if (p && who(p) === mySide && myTurn() && !movesOf(t, p).length) { whyStuck(); if (selected) selectPiece(null); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
+        if (p && !myTurn() && running(t) && !vacantOf(t) && !t.moving) { shakePiece(p); sayOnce('还没轮到你，对方思考中'); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
+        if (p && who(p) === mySide && myTurn() && !movesOf(t, p).length) { shakePiece(p); whyStuck(); if (selected) selectPiece(null); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
         if (p && who(p) === mySide && myTurn()) { selectPiece(p); gesture = { type: 'piece', p, sx: e.clientX, sy: e.clientY, dragging: false }; return; }
-        if (p && !selected && myTurn() && p.flipBy === mySide && who(p) !== mySide) { sayOnce(`这个子翻开是${sideName(p.side)}的，归${sideName(p.side)}`); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
+        if (p && !selected && myTurn() && who(p) !== mySide) { shakePiece(p); sayOnce(p.flipBy === mySide ? `这个子翻开是${sideName(p.side)}的，归${sideName(p.side)}` : '这是对方的子，你走发光的子'); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
         if (selected) selectPiece(null);
       }
       gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return;
@@ -2476,6 +2477,59 @@ function tipVote(btn) {
   setTimeout(done, 6000); setTimeout(() => addEventListener('pointerdown', done, true), 50);
 }
 
+// ---------- 棋子的状态（试玩反馈：轮到你时看得出哪些子能走） ----------
+// 轮到你：能走的子底下一圈蓝光慢慢呼吸（子本身不动，作者 2026-11-26 选的，跳一下太复古）；走不了的子不发光；拿起一个子时其他子的光先收起来。
+// 等对方走：光全收起。点了不能点的子（对方的、走不了的、还没轮到你）：子摇一摇，下面说一句。
+// 上一步（双方的）：起点一个虚线圈，落点的子外面一圈细线，留到下一步。减弱动画时不摇。
+const PFX = (() => {
+  const [c, x] = mkCanvas(128, 128), g = x.createRadialGradient(64, 64, 30, 64, 64, 64);
+  g.addColorStop(0, 'rgba(59,123,224,0)'); g.addColorStop(.36, 'rgba(59,123,224,1)'); g.addColorStop(1, 'rgba(59,123,224,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  const [c2, x2] = mkCanvas(128, 128); x2.strokeStyle = '#3c4048'; x2.lineWidth = 7; x2.setLineDash([13, 11]); x2.beginPath(); x2.arc(64, 64, 52, 0, Math.PI * 2); x2.stroke();
+  return { glowTex: tex(c), glowGeo: new T.PlaneGeometry(.24, .24).rotateX(-Math.PI / 2), dashTex: tex(c2), glows: [], turn: false, turnAt: 0, order: [], shake: null, active: new Set(), from: null, to: null };
+})();
+function shakePiece(p) { if (reduceMotion || !p || !p.mesh) return; PFX.shake = { p, at: performance.now() }; PFX.active.add(p); }
+function stepPieceFx(now) {
+  const t = view.mode === 'table' ? view.table : myTable;
+  const mine = !!t && t === myTable && myTurn() && !t.moving;
+  const list = mine ? t.pieces.filter(p => !p.captured && who(p) === mySide && movesOf(t, p).length) : [];
+  if (mine && !PFX.turn) {
+    PFX.turn = true; PFX.turnAt = now;
+    // 呼吸的先后：从你的左手边往右手边错开一点
+    PFX.order = list.slice().sort((a, b) => (mySide === 'r' ? a.f - b.f : b.f - a.f) || (mySide === 'r' ? a.r - b.r : b.r - a.r));
+  }
+  if (!mine) PFX.turn = false;
+  // 蓝光：拿起一个子时先收起来
+  let gi = 0;
+  if (mine && !selected) for (const p of list) {
+    let g = PFX.glows[gi];
+    if (!g) { g = new T.Mesh(PFX.glowGeo, new T.MeshBasicMaterial({ map: PFX.glowTex, transparent: true, depthWrite: false })); g.renderOrder = 2; scene.add(g); PFX.glows.push(g); }
+    const i = PFX.order.indexOf(p);
+    g.visible = true; g.position.copy(bpos(t, p.f, p.r, BOARD_Y + .0015));
+    g.material.opacity = (.68 + .27 * Math.sin((now - PFX.turnAt) / 560 + i * .35)) * Math.min(1, (now - PFX.turnAt) / 300);
+    gi++;
+  }
+  for (; gi < PFX.glows.length; gi++) PFX.glows[gi].visible = false;
+  // 摇一摇：只动正在摇的子，完了摆回原位
+  const rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
+  for (const p of [...PFX.active]) {
+    if (!t || p.captured || p === selected || t.moving || !t.pieces.includes(p)) { PFX.active.delete(p); continue; }
+    let dx = 0, live = false;
+    if (PFX.shake && PFX.shake.p === p) { const k = (now - PFX.shake.at) / 380; if (k < 1) { live = true; dx = Math.sin(k * Math.PI * 6) * .013 * (1 - k); } else PFX.shake = null; }
+    const base = bpos(t, p.f, p.r);
+    if (live) p.mesh.position.set(base.x + rx * dx, base.y, base.z + rz * dx);
+    else { p.mesh.position.copy(base); PFX.active.delete(p); }
+  }
+  // 上一步：起点虚线圈，落点的子外面一圈细线
+  const last = t && t.view && !t.view.result && !t.moving && t.posLine ? t.view.last : null;
+  if (!PFX.from) {
+    PFX.from = new T.Mesh(new T.PlaneGeometry(.17, .17).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: PFX.dashTex, transparent: true, opacity: .45, depthWrite: false })); PFX.from.renderOrder = 2;
+    PFX.to = new T.Mesh(new T.RingGeometry(.071, .079, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#3c4048', transparent: true, opacity: .5, depthWrite: false })); PFX.to.renderOrder = 2;
+    scene.add(PFX.from, PFX.to);
+  }
+  PFX.from.visible = PFX.to.visible = !!last && !pieceAt(t, fileOf(last.from), rankOf(last.from));
+  if (PFX.from.visible) { PFX.from.position.copy(bpos(t, fileOf(last.from), rankOf(last.from), BOARD_Y + .0015)); PFX.to.position.copy(bpos(t, fileOf(last.to), rankOf(last.to), BOARD_Y + .0018)); }
+}
+
 // ---------- 将军：棋盘上方飞起来的弧线（试玩反馈第 6 条） ----------
 // 每个正在将军的子画一条红色虚线：从它头顶起飞，越过中间的子，落在被将的将（帅）头上，一个小光点沿线一遍遍飞过去；
 // 离得越远飞得越高。和观战者的建议（贴着棋盘画的箭头）不一样。将军期间文字一直显示：被将的一方轮到自己时
@@ -2682,7 +2736,7 @@ function frame(now) {
   for (const t of tables) { t.stoolR.visible = !(t === vt && nearSide === 'r'); t.stoolB.visible = !t.blackIsBot && !(t === vt && nearSide === 'b'); }
   bots.forEach(b => animBot(b, dt, time));
   me.userData.ring.material.opacity = .55 + Math.sin(time * 3) * .3;
-  stepLockRing(time); stepHoverRing(dt); stepTurn(); stepBubbles(); stepNames(); stepSays(now); stepPlate(); stepMarks(now, dt); stepRing(now); stepCheck(now); stepGuide(now);
+  stepLockRing(time); stepHoverRing(dt); stepTurn(); stepBubbles(); stepNames(); stepSays(now); stepPlate(); stepMarks(now, dt); stepRing(now); stepCheck(now); stepGuide(now); stepPieceFx(now);
   syncStack(now);
   if (now - hudAt > 250) { hudAt = now; hudTick(); }
   renderer.render(scene, camera);
@@ -2730,6 +2784,7 @@ async function loadFonts() {
       setLine(line) { const t = myTable || lockT; setPieces(t, line, t.log); refreshBoard(t); },
       sqAt(f, r) { const t = myTable || lockT, p = screenOf(bpos(t, f, r)), rc = canvasEl.getBoundingClientRect(); return { x: p.x - rc.left, y: p.y - rc.top }; },
       picked: () => ({ selected: selected ? [selected.f, selected.r] : null, expect: !!(myTable && myTable.expect) }),
+      fx: () => ({ glows: PFX.glows.filter(g => g.visible).length, last: !!(PFX.from && PFX.from.visible), shake: !!PFX.shake }),
       guide: () => !!guide,
       sound: () => SND.on,
       sheet: () => ({ title: $('shTitle').textContent, st: $('shSt').innerText, acts: [...$('shActions').querySelectorAll('button')].map(b => b.innerText) }),
