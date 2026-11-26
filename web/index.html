@@ -89,6 +89,13 @@ body.tm button.foldbtn{width:44px;height:44px;min-height:44px}
   body.folded .top,body.folded .viewctl,body.folded .bty{translate:0 -190px;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
   body.folded #sheet .bar,body.folded #sheet .prow{translate:0 240px;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
 }
+@media (min-width:720px){
+  .top,.viewctl,#sheet{transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s}
+  body.folded .top{translate:0 -120px;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
+  body.folded .viewctl{translate:140px 0;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
+  body.folded #sheet:not(.side){translate:0 calc(100% + 40px);opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
+  body.folded #sheet.side{opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
+}
 @media (max-width:430px){body.tm .rulesbtn .rt{display:none}body.tm .rulesbtn{padding:0 10px}}
 .sndbtn{display:grid;place-items:center;width:48px;height:48px;padding:0;flex:none}
 .sndbtn .mute{display:none}.sndbtn.off .mute{display:inline}.sndbtn.off .wave{display:none}.sndbtn.off{color:#8d939b}

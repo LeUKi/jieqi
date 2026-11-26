@@ -1938,12 +1938,12 @@ function pickSheet() {
 }
 // 棋盘能用的那块屏幕：顶栏以下；手机上到停靠条为止，横屏时到右边那一条和远近档位的左边为止。
 // 手机上看一桌时棋盘贴着底下放，远近档位在上面那块空地的右边，不让宽度；全厅时让出档位那一条
-// ---------- 手机上收起界面：棋盘最大一档时，顶栏、远近、悬赏、建议那一行、对局卡都滑出屏幕，把地方让给棋盘 ----------
+// ---------- 收起界面：棋盘最大一档时，顶栏、远近、悬赏、建议那一行、对局卡都收起来，把地方让给棋盘（手机、电脑都一样） ----------
 // 进这一档 3 秒后自动收起；右上角的按钮点一下展开，之后 5 秒没有触碰再收起（这 5 秒里点哪都重新计时）；收起时点棋盘走子不会展开。
 // 画面上有要点的东西（抢座、坐下接着下、和电脑下、确认框、离座询问、规则、抽屉、表情、引导、门口）时一直展开。
 // 收起时还留着：棋盘、桌边的流光、将军的提示、左上角的动态、右上角的按钮（有建议时带个数）；拿起子时左上角出「放下」
 const FOLD = { on: false, at: 0, was: false, first: false };
-const foldEligible = () => D.W < 720 && view.mode === 'table' && !!view.table && zoomLv === 0;
+const foldEligible = () => view.mode === 'table' && !!view.table && zoomLv === 0;
 const foldBlocked = () => !!grabbing || $('shActions').children.length > 0 || isShown($('confirmPop')) || isShown($('leaveAsk')) || isShown($('rules')) || !!drawer || isShown($('emoPick')) || !!guide || isShown($('gate'));
 function setFolded(on) {
   if (FOLD.on === on) return; FOLD.on = on;
@@ -2483,7 +2483,7 @@ function tipVote(btn) {
 // 上一步（双方的）：起点一个虚线圈，落点的子外面一圈细线，留到下一步。减弱动画时不摇。
 const PFX = (() => {
   const [c, x] = mkCanvas(128, 128), g = x.createRadialGradient(64, 64, 30, 64, 64, 64);
-  g.addColorStop(0, 'rgba(59,123,224,0)'); g.addColorStop(.36, 'rgba(59,123,224,1)'); g.addColorStop(1, 'rgba(59,123,224,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  g.addColorStop(0, 'rgba(110,160,240,0)'); g.addColorStop(.36, 'rgba(110,160,240,1)'); g.addColorStop(1, 'rgba(110,160,240,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
   const [c2, x2] = mkCanvas(128, 128); x2.strokeStyle = '#3c4048'; x2.lineWidth = 7; x2.setLineDash([13, 11]); x2.beginPath(); x2.arc(64, 64, 52, 0, Math.PI * 2); x2.stroke();
   return { glowTex: tex(c), glowGeo: new T.PlaneGeometry(.24, .24).rotateX(-Math.PI / 2), dashTex: tex(c2), glows: [], turn: false, turnAt: 0, order: [], shake: null, active: new Set(), from: null, to: null };
 })();
@@ -2502,10 +2502,11 @@ function stepPieceFx(now) {
   let gi = 0;
   if (mine && !selected) for (const p of list) {
     let g = PFX.glows[gi];
-    if (!g) { g = new T.Mesh(PFX.glowGeo, new T.MeshBasicMaterial({ map: PFX.glowTex, transparent: true, depthWrite: false })); g.renderOrder = 2; scene.add(g); PFX.glows.push(g); }
+    // 紧跟在棋盘、棋子这些不透明的东西后面画（不进透明那一批），后面的透明物件不会挡掉它
+    if (!g) { g = new T.Mesh(PFX.glowGeo, new T.MeshBasicMaterial({ map: PFX.glowTex, transparent: false, depthWrite: false, blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor })); g.renderOrder = 1; scene.add(g); PFX.glows.push(g); }
     const i = PFX.order.indexOf(p);
     g.visible = true; g.position.copy(bpos(t, p.f, p.r, BOARD_Y + .0015));
-    g.material.opacity = (.68 + .27 * Math.sin((now - PFX.turnAt) / 560 + i * .35)) * Math.min(1, (now - PFX.turnAt) / 300);
+    g.material.opacity = (.5 + .14 * Math.sin((now - PFX.turnAt) / 560 + i * .35)) * Math.min(1, (now - PFX.turnAt) / 300);
     gi++;
   }
   for (; gi < PFX.glows.length; gi++) PFX.glows[gi].visible = false;
