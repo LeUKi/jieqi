@@ -1,8 +1,10 @@
-//! 裁判的测试：开局步数、两层 perft（和标准象棋对得上）、吃子规则、翻子归属、照面、长将、60 步和棋、随机对局。
+//! 裁判的测试：开局步数、两层 perft（和 TS 版对得上）、吃子规则（暗子谁都能吃）、翻子归属、照面、长将、60 步和棋、随机对局。
 
 use jieqi::pos::*;
 use jieqi::rng::Rng;
 use jieqi::rules::*;
+
+const PERFT2: u64 = 2478;
 
 fn perft(p: &mut Pos, depth: u32, g: &Game) -> u64 {
     if depth == 0 {
@@ -24,19 +26,20 @@ fn perft(p: &mut Pos, depth: u32, g: &Game) -> u64 {
 }
 
 #[test]
-fn start_has_44_moves_like_xiangqi() {
+fn start_has_50_moves() {
+    // 标准象棋开局 44 步，再加上：帅吃左右两个暗仕，两个车各吃旁边的暗马和前面的暗兵
     let g = Game::from_seed(1);
-    assert_eq!(g.legal_moves().len(), 44);
+    assert_eq!(g.legal_moves().len(), 50);
     assert_eq!(g.pos.dark_count(), 30);
 }
 
 #[test]
-fn perft2_matches_standard_xiangqi() {
-    // 暗子的身份就是它开局位置上的子时，两层之内和标准象棋一样（1920）
+fn perft2_standard_deck() {
+    // 暗子的身份就是它开局位置上的子；TS 版用同一个洗牌算出来的数一样（server/test/rules.test.ts）
     let g = Game::standard();
     let mut p = g.pos.clone();
-    assert_eq!(perft(&mut p, 1, &g), 44);
-    assert_eq!(perft(&mut p, 2, &g), 1920);
+    assert_eq!(perft(&mut p, 1, &g), 50);
+    assert_eq!(perft(&mut p, 2, &g), PERFT2);
 }
 
 fn pos_from(rows: &[&str], stm: u8) -> Pos {
@@ -51,18 +54,22 @@ fn pos_from(rows: &[&str], stm: u8) -> Pos {
 }
 
 #[test]
-fn cannot_take_own_half_dark_but_can_take_enemy_half_dark() {
+fn any_dark_piece_can_be_taken() {
+    // 暗子谁都能吃：红车能吃自己半边的暗马、暗兵，帅能吃暗仕；红炮能隔子吃黑方半边的暗马；翻开的自己的子不能吃
     let g = Game::standard();
     let p = &g.pos;
-    // 红车（扣着，左下角）不能吃自己半边的暗子；红炮能隔子吃黑方半边的暗马
     let moves = p.legal_moves();
+    let has = |a: usize, b: usize| moves.iter().any(|m| m.from as usize == a && m.to as usize == b);
+    assert!(has(sq(0, 0), sq(1, 0)), "车吃自己半边的暗马");
+    assert!(has(sq(0, 0), sq(0, 3)), "车吃自己半边的暗兵");
+    assert!(has(sq(4, 0), sq(3, 0)), "帅吃暗仕");
+    assert!(has(sq(1, 2), sq(1, 9)), "炮二进七吃马");
     for m in &moves {
         let t = p.cells[m.to as usize];
-        if !t.is_empty() {
-            assert_ne!(t.side(), RED, "不能吃自己半边的子");
+        if !t.is_empty() && !t.dark() {
+            assert_ne!(t.side(), RED, "不能吃翻开的自己的子");
         }
     }
-    assert!(moves.iter().any(|m| m.from as usize == sq(1, 2) && m.to as usize == sq(1, 9)), "炮二进七吃马");
 }
 
 #[test]

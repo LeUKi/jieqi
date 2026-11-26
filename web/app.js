@@ -1,5 +1,5 @@
 // 全乱揭棋：棋房网页。画面（白模大厅、橡皮泥小人、能拉长的手、棋桌、镜头、停靠条）来自小样第 34 版；
-// 状态全听服务的（WebSocket）：谁坐哪、局面、走子、推荐、悬赏、盲盒、抢座、表情。设计稿：hb 仓库 docs/jieqi-design.md 第 1、3 节。
+// 状态全听服务的（WebSocket）：谁坐哪、局面、走子、建议、悬赏、盲盒、抢座、表情。设计稿：hb 仓库 docs/jieqi-design.md 第 1、3 节。
 import { Pos, sq, fileOf, rankOf, homeKind } from './rules.js';
 import { BOUNTIES, statsOf } from './bounty.js';
 const BOOT_AT = performance.now();
@@ -23,7 +23,7 @@ const linear = k => k;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const lerpAngle = (a, b, k) => { const d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; return a + d * k; };
 // 金额：服务给的都是最小单位（LDC 的 0.01 记成 1），按红包的最小单位写
-const NETCFG = { step: '0.01', unit: 'LDC', pay: { cap: 330, wins: 5, bonus: 1 }, advice: 'all', opponent: 'human-first', top: 3 };
+const NETCFG = { step: '0.01', unit: 'LDC', pay: { cap: 330, wins: 5, bonus: 1 }, advice: 'all', opponent: 'either', top: 3 };
 const fmt = v => { const st = NETCFG.step, d = st.includes('.') ? st.split('.')[1].length : 0; return (v * Number(st)).toFixed(d); };
 const fmtS = fmt;
 const V3 = (x, y, z) => new T.Vector3(x, y, z);
@@ -91,7 +91,6 @@ const sun = new T.DirectionalLight('#fffaf2', 1.0);
 sun.castShadow = false;
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 70;
 scene.add(sun, sun.target);
-const flashLight = new T.PointLight('#fff3c4', 0, 14, 2); scene.add(flashLight);
 
 const std = (c, o) => new T.MeshStandardMaterial(Object.assign({ color: new T.Color(c), roughness: .9, metalness: 0, flatShading: true }, o || {}));
 // 橡皮泥：平滑着色、略带暖的白、哑光
@@ -111,10 +110,13 @@ function fitFont(x, text, maxW, size, weight) { let s = size; for (;;) { x.font 
 function rr(x, a, b, w, h, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
 const shortName = n => [...n].length > 9 ? [...n].slice(0, 8).join('') + '…' : n;
 // 头顶的名字气泡：白底、尖角朝下；“你”是蓝底；刚提了方案的人描一圈自己的颜色
-function bubbleTexture(text, ring, mine, bags) {
+function bubbleTexture(text, ring, mine, bags, away) {
   const px = 34, font = `700 ${px}px ${FONT}`, [, x0] = mkCanvas(8, 8); x0.font = font;
   // 手里有盲盒的人，名字后面挂一个小盲盒（多个写 ×2）
-  const cnt = bags > 1 ? `×${bags}` : '', tw = x0.measureText(text).width, iw = bags ? px * .62 + 8 + (cnt ? x0.measureText(cnt).width * .8 + 2 : 0) : 0;
+  // 离开页面的人：名字后面灰色的「暂时离开」
+  const tag = away ? ' 暂时离开' : '', sf = `600 ${Math.round(px * .72)}px ${FONT}`;
+  x0.font = sf; const tagW = tag ? x0.measureText(tag).width : 0; x0.font = font;
+  const cnt = bags > 1 ? `×${bags}` : '', tw = x0.measureText(text).width + tagW, iw = bags ? px * .62 + 8 + (cnt ? x0.measureText(cnt).width * .8 + 2 : 0) : 0;
   const w = Math.max(70, Math.ceil(tw + iw + px * 1.1)), bh = Math.ceil(px * 1.6), tail = 11, h = bh + tail + 6;
   const [c, x] = mkCanvas(w, h); x.font = font;
   const a = 3, b = 3, r = (bh - 6) / 2, cx = w / 2;
@@ -124,6 +126,7 @@ function bubbleTexture(text, ring, mine, bags) {
   if (ring || !mine) { x.strokeStyle = ring || '#d3d8de'; x.lineWidth = ring ? 5 : 2.5; x.stroke(); }
   const x1 = (w - tw - iw) / 2, cy = b + r + 2;
   x.fillStyle = mine ? '#ffffff' : COL.ink; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(text, x1, cy);
+  if (tag) { x.font = sf; x.fillStyle = '#9aa0a8'; x.fillText(tag, x1 + tw - tagW, cy + 1); x.font = font; }
   if (bags) {
     const bx = x1 + tw + 8, bw = px * .62, top = cy - px * .4, bot = cy + px * .42, lid = top + bw * .36;
     x.fillStyle = '#c8372d'; x.fillRect(bx + 2, lid, bw - 4, bot - lid);
@@ -230,7 +233,7 @@ const TALL = innerWidth / Math.max(1, innerHeight) < .85;
 const L = {
   cells: [[-5.2, -5], [0, -5], [5.2, -5], [-5.2, 0], [5.2, 0], [-5.2, 5], [0, 5], [5.2, 5]],
   hw: 10.8, north: -9.7, south: 9.7, AX: [-7.8, -2.6, 2.6, 7.8], AZ: [-7.6, -2.5, 2.5, 7.6],
-  bench: { z: 9.05, x0: -7.6, x1: -2.2 }, me: [0, 8.2], door: [0, -9.2], gate: 7.8,
+  me: [0, 8.2], door: [0, -9.2], gate: 7.8,
 };
 L.pool = [0, 0];
 
@@ -356,7 +359,6 @@ function setState(f, state) {
   const u = f.userData; u.state = state;
   if (u.kind === 'human') { f.position.y = state === 'sit' ? .14 : 0; u.blob.visible = state !== 'sit' && state !== 'fly'; if (state !== 'fly') f.rotation.x = 0; }
 }
-function burn(f) { f.userData.mats.forEach(m => m.color.set('#45433f')); f.userData.burnt = true; }
 function animHuman(f, dt, time, now) {
   const u = f.userData, ph = u.phase;
   u.opacity += (u.wantOpacity - u.opacity) * Math.min(1, dt * 10);
@@ -543,10 +545,6 @@ function buildHall() {
   const g2 = L.gate / 2;
   [[-L.hw - .15, L.north - .15], [L.hw + .15, L.north - .15], [-L.hw - .15, cz], [L.hw + .15, cz], [-L.hw - .15, L.south], [L.hw + .15, L.south], [-g2, L.north - .15], [g2, L.north - .15]].forEach(([x, z]) => box(.6, 2.6, .6, x, z));
   box(L.gate + .6, .4, .7, 0, L.north - .15, M.white, 2.6);
-  // 长凳：挂机被劈下来的坐这里
-  // 长凳在南边，面朝大厅
-  const b = L.bench; box(b.x1 - b.x0, .08, .55, (b.x0 + b.x1) / 2, b.z, M.leg, .38);
-  for (let x = b.x0 + .3; x <= b.x1 - .2; x += 2.5) box(.08, .38, .45, x, b.z, M.leg);
   // 远处的白模块
   for (let i = 0; i < 16; i++) { const h = rand(2, 11); const m = box(rand(1.5, 5), h, rand(1.5, 5), rand(-34, 34), rand(L.north - 21, L.north - 6), i % 3 ? M.white : M.off); m.rotation.y = rand(-.3, .3); }
   for (let i = 0; i < 6; i++) { const r = rand(1, 2.4), h = rand(3, 9); const m = new T.Mesh(new T.CylinderGeometry(r, r, h, 10), M.white); m.position.set(rand(-30, 30), h / 2, rand(L.north - 19, L.north - 7)); shadowy(m); scene.add(m); }
@@ -671,8 +669,15 @@ function tableLabelText(t) {
   const no = D.portrait ? `${t.no} 号桌\n` : `${t.no} 号桌 · `;
   if (t.mode === 'empty') return [`${no}空桌`, 'empty'];
   if (t === lockT) return [`${no}当前所在`, 'me'];
+  if (vacantOf(t)) return [`${no}座位空着，可以接着下`, 'empty'];
   const n = t.watchers || 0;
   return [`${no}${n ? `${n} 人观战` : '无人观战'}`, 'normal'];
+}
+// 对局中空出来的座位（'r'、'b'）：这局暂停，桌边的人坐下接着下；没有是 null
+function vacantOf(t) {
+  if (t.view) return t.view.vacant == null || t.view.result ? null : t.view.vacant === 0 ? 'r' : 'b';
+  const s = t.sum; if (!s || !s.playing) return null;
+  return !s.seats[0] && s.seats[1] ? 'r' : !s.seats[1] && s.seats[0] ? 'b' : null;
 }
 // 鼠标悬停时桌牌后面加一句「点一下过去」；手指按着时只变深色，不加字
 function refreshLabel(t) { const [txt, st] = tableLabelText(t); setLabel(t.label, t === hoverT && !hoverTouch ? txt + (t === lockT ? ' · 点击返回' : t.mode === 'empty' ? ' · 点击入座' : ' · 点击前往') : txt, t === hoverT ? 'hover' : st); }
@@ -751,20 +756,6 @@ function followLabel(fig, text, style, ms) {
   const place = () => s.position.copy(fig.position).add(V3(0, 1.75, 0)); place();
   return tween(ms || 2400, place, linear).then(() => tween(400, k => { place(); s.material.opacity = 1 - k; })).then(() => dropLabel(s));
 }
-function boltPoints(a, b, n, jit) { const pts = [a.clone()]; for (let i = 1; i < n; i++) { const k = i / n; const p = a.clone().lerp(b, k); const j = jit * Math.sin(k * Math.PI); p.x += rand(-j, j); p.z += rand(-j, j) * .6; pts.push(p); } pts.push(b.clone()); return pts; }
-function tube(pts, r, mat) { const path = new T.CurvePath(); for (let i = 0; i < pts.length - 1; i++) path.add(new T.LineCurve3(pts[i], pts[i + 1])); return new T.Mesh(new T.TubeGeometry(path, pts.length * 3, r, 5, false), mat); }
-async function strike(from, to, big) {
-  const pts = boltPoints(from, to, big ? 10 : 6, big ? .35 : .15);
-  const core = new T.MeshBasicMaterial({ color: '#fffbe6', transparent: true }), glow = new T.MeshBasicMaterial({ color: '#ffd24a', transparent: true, opacity: .55, depthWrite: false });
-  const g = new T.Group(); g.add(tube(pts, big ? .04 : .018, core), tube(pts, big ? .11 : .05, glow));
-  if (big) for (let b = 0; b < 2; b++) { const s = pts[2 + Math.floor(Math.random() * 5)]; g.add(tube(boltPoints(s, s.clone().add(V3(rand(-1, 1), -rand(.6, 1.4), rand(-.4, .4))), 4, .15), .02, core)); }
-  scene.add(g); flashLight.position.copy(to).add(V3(0, .6, .4)); flashLight.intensity = big ? 5 : 1.8; flash(big ? .65 : .2);
-  splash(to.clone().setY(big ? .02 : BOARD_Y + .01), '#ffd24a', big);
-  const seq = big ? [80, 50, 170] : [70, 40, 90];
-  await pause(seq[0]); g.visible = false; flashLight.intensity *= .3; await pause(seq[1]); g.visible = true; flashLight.intensity = big ? 4 : 1.4; await pause(seq[2]);
-  await tween(260, k => { core.opacity = 1 - k; glow.opacity = .55 * (1 - k); flashLight.intensity = (big ? 4 : 1.4) * (1 - k); }, linear);
-  scene.remove(g); g.traverse(o => o.geometry && o.geometry.dispose()); core.dispose(); glow.dispose(); flashLight.intensity = 0;
-}
 
 // ---------- piece moves：电脑用机械臂；人用能拉长的手 ----------
 async function clawMove(t, p, to, b) {
@@ -801,29 +792,43 @@ async function armMove(t, fig, p, to, land, hesitate) {
   h.gripWant = 0; h.lock = false; await pause(70); reach(fig, null);
 }
 // 服务给了新局面：正好多走了一步就播动画（人用手，电脑用机械臂，远处的桌直接挪），别的情况直接重摆。一桌的动画排着队一个一个播
+// 落后不止一步（后面还排着）、页面在后台、刚重连：不播动画，直接摆成最新局面
 function syncBoard(t, line, last, log, ply) {
-  t.q = (t.q || Promise.resolve()).then(() => applyBoard(t, line, last, log, ply)).catch(e => { console.error(e); t.moving = false; setPieces(t, line, t.log); refreshBoard(t); });
+  t.qn = (t.qn || 0) + 1;
+  t.q = (t.q || Promise.resolve()).then(() => applyBoard(t, line, last, log, ply)).catch(e => { console.error(e); t.moving = false; setPieces(t, line, t.log); refreshBoard(t); }).finally(() => { t.qn--; });
 }
 async function applyBoard(t, line, last, log, ply) {
   if (log) t.log = log;
+  const quick = t.snap || t.qn > 1 || document.hidden; t.snap = false;
   if (line === t.posLine && ply === t.ply) return;
   const prev = t.ply; t.ply = ply;
-  const p = last && line && t.posObj && prev != null && ply === prev + 1 ? pieceAt(t, fileOf(last.from), rankOf(last.from)) : null;
+  const p = !quick && last && line && t.posObj && prev != null && ply === prev + 1 ? pieceAt(t, fileOf(last.from), rankOf(last.from)) : null;
   if (!p) { t.expect = null; setPieces(t, line, t.log); refreshBoard(t); return; }
   const f1 = fileOf(last.to), r1 = rankOf(last.to), cap = pieceAt(t, f1, r1), mover = who(p), board = line.split(' ')[0];
   const c = cap && !cap.revealed ? parseCap(log && log[log.length - 1]) : null;
   if (c) { cap.side = c.side; cap.real = c.id; }
   const fig = figOf(t, mover), to = bpos(t, f1, r1), near = shown(t);
   // 吃子：看得清的放到吃的人那一边；远处的桌不知道扣着的子是什么，直接拿走
-  const land = () => { if (!cap) return; if (cap.revealed || cap.real) capture(t, cap, mover); else { cap.captured = true; cap.by = mover; puff(cap.mesh.position.clone(), 3, '#d6dadf', .3); scene.remove(cap.mesh); } };
+  const mine = t.expect && t.expect.from === last.from && t.expect.to === last.to;
+  const land = () => { if (near) { if (cap) SND.capture(); else if (!mine) SND.place(); } if (!cap) return; if (cap.revealed || cap.real) capture(t, cap, mover); else { cap.captured = true; cap.by = mover; puff(cap.mesh.position.clone(), 3, '#d6dadf', .3); scene.remove(cap.mesh); } };
   t.moving = true;
   try {
-    if (t.expect && t.expect.from === last.from && t.expect.to === last.to) land(); // 自己走的：子已经放到落点了
+    if (mine) land(); // 自己走的：子已经放到落点了
     else if (near && fig && fig.userData.kind === 'bot') { fig.userData.think = 0; land(); await clawMove(t, p, to, fig); }
     else if (near && fig && fig.userData.kind === 'human') await armMove(t, fig, p, to, land, null);
     else { land(); const from = p.mesh.position.clone(); await tween(near ? 360 : 300, k => { p.mesh.position.lerpVectors(from, to, k); p.mesh.position.y = to.y + Math.sin(k * Math.PI) * .16; }); }
     p.mesh.position.copy(to); p.f = f1; p.r = r1;
-    if (!p.revealed) { const ch = board[last.to]; p.side = ch === ch.toUpperCase() ? 'r' : 'b'; p.real = ch.toUpperCase(); p.revealed = true; await flip(p); }
+    if (!p.revealed) {
+      const ch = board[last.to]; p.side = ch === ch.toUpperCase() ? 'r' : 'b'; p.real = ch.toUpperCase(); p.revealed = true; p.flipBy = mover;
+      // 暗子翻开是对方的颜色，当场归对方：下棋的人说一句，免得下一步以为子走不动
+      if (t === myTable && p.side !== mover) {
+        const got = `${sideName(p.side)[0]}${CH[p.side][p.real]}`;
+        if (mover === mySide) feed(`你的暗${CH[mover][p.home]}翻开是${got}，归${sideName(p.side)}`, 'me');
+        else feed(`对方的暗${CH[mover][p.home]}翻开是${got}，归你`, 'me');
+      }
+      if (near) SND.flip();
+      await flip(p);
+    }
   } finally { t.moving = false; t.expect = null; }
   setPos(t, line);
   if (!sameBoard(t, line)) setPieces(t, line, t.log);
@@ -967,7 +972,8 @@ function hallPts() { if (D.portrait) { const p = []; for (const x of [-8.4, 8.4]
 // 看一桌时只框棋盘和两边吃掉的子：棋盘尽量大，好点；对面的人露出半截就够
 function tablePts(t) {
   const p = [];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.push(tw(t, sx * (BW / 2 + .02), BOARD_Y, sz * (BH / 2 + .02)), tw(t, sx * (CAP_X + .066 * CAP_S + .008), BOARD_Y + .03, sz * (BH / 2 - .02)));
+  // 棋盘、两边吃掉的子，还有桌面边缘（流光倒计时在那里，自己那条边不能落到画面外）
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.push(tw(t, sx * (BW / 2 + .02), BOARD_Y, sz * (BH / 2 + .02)), tw(t, sx * (CAP_X + .066 * CAP_S + .008), BOARD_Y + .03, sz * (BH / 2 - .02)), tw(t, sx * (TOP_W / 2 + .1), TABLE_Y - .06, sz * (TOP_D / 2 + .14)));
   return p;
 }
 function aimTable() {
@@ -1097,7 +1103,7 @@ function poolHit(x, y) { const p = planeAt(x, y, .3); return !!p && Math.hypot(p
 
 // ---------- my own game ----------
 let me, myTable = null, mySide = 'r', selected = null, legal = [], moveDots = [];
-const myTurn = () => !!(myTable && myTable.turn === mySide && myTable.pieces.length && !myTable.busy && !myTable.moving && !myTable.expect && myTable.view && myTable.view.pos && !myTable.view.result);
+const myTurn = () => !!(myTable && myTable.turn === mySide && myTable.pieces.length && !myTable.busy && !myTable.moving && !myTable.expect && myTable.view && myTable.view.pos && !myTable.view.result && !vacantOf(myTable));
 // 能落的地方：空点是贴在棋盘上的一块浅色落脚印加一个实心小点（正对交叉点）；能吃的子外面套一圈红（看棋的人用自己的颜色）
 const markMats = new Map();
 const markMat = (c, o) => { const k = c + o; if (!markMats.has(k)) markMats.set(k, new T.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false })); return markMats.get(k); };
@@ -1121,15 +1127,23 @@ function selectPiece(p) {
   if (armed && !(p && p.f === armed.from[0] && p.r === armed.from[1])) { armed = null; propsDirty = true; }
   clearDots(); if (selected && selected !== p && !selected.captured) putBack(selected);
   selected = p; legal = p ? movesOf(myTable, p) : [];
-  if (!p) return; lift(p, true); showSelRing(myTable, [p.f, p.r], COL.blue); send({ t: 'touch', table: myTable.no, from: sq(p.f, p.r) });
+  if (!p) return; SND.pick(); lift(p, true); showSelRing(myTable, [p.f, p.r], COL.blue); send({ t: 'touch', table: myTable.no, from: sq(p.f, p.r) });
   const h = reach(me, gripAt(me, bpos(myTable, p.f, p.r, PIECE_Y + .05)), COL.white); h.gripWant = 1;
   for (const mv of legal) moveDots.push(targetMarker(myTable, mv, COL.blue, COL.red));
 }
+// 点了走不了的自己的子：说一句为什么（都符合规则：被牵制、被堵住）
+let sayKey = '', sayAt = 0;
+function sayOnce(text) { const now = performance.now(); if (text === sayKey && now - sayAt < 2500) return; sayKey = text; sayAt = now; feed(text, 'me'); }
+function whyStuck(t, p) {
+  const ps = []; t.posObj.pieceMoves(sq(p.f, p.r), ps);
+  sayOnce(ps.length ? `这个子走开后，你的${CH[mySide].K}会被吃` : '这个子现在没有能走的位置');
+}
 // 自己走一步：子先放到落点，发给服务；服务认了再吃子、翻开（applyBoard），不认就照原来的局面摆回去
 function playMine(mv, how) {
+  if (!NET.live) { feed('正在重新连接，连上后再走', 'me'); selectPiece(null); return; }
   const t = myTable; clearDots(); selected = null; legal = []; armed = null; hideConfirm();
   const from = sq(mv.p.f, mv.p.r), to = sq(mv.f, mv.r), p = mv.p, dest = bpos(t, mv.f, mv.r), start = p.mesh.position.clone();
-  t.expect = { from, to }; send({ t: 'move', table: t.no, from, to });
+  t.expect = { from, to }; t.expectAt = performance.now(); send({ t: 'move', table: t.no, from, to }); SND.place();
   tween(how === 'drop' ? 140 : 240, k => { p.mesh.position.lerpVectors(start, dest, k); p.mesh.position.y = dest.y + Math.sin(k * Math.PI) * (how === 'drop' ? 0 : .08); });
   reach(me, null);
 }
@@ -1181,10 +1195,24 @@ function nudge(t, p, side) {
   const now = performance.now(); if (now - nudgeAt < 2500) return; nudgeAt = now;
   const nm = sd => { const f = figOf(t, sd); return f && f.userData.kind === 'human' ? atn(nameOf(f)) : sd === 'b' && t.mode === 'pve' ? '电脑' : sideName(sd); };
   if (t.turn !== side) feed('电脑正在走棋，请稍候', 'me');
-  else if (who(p) !== side) feed(t.mode === 'pvp' ? `现在轮到${sideName(side)}，只能推荐${sideName(side)}的着法` : '不能为电脑推荐着法', 'me');
+  else if (who(p) !== side) feed(t.mode === 'pvp' ? `现在轮到${sideName(side)}，只能给${sideName(side)}提建议` : '不能给电脑提建议', 'me');
 }
 function cancelGesture() { const g = gesture; gesture = null; if (!g) return; clearPreview(); if (g.type === 'draw') me.userData.pointUntil = 0; if (g.type === 'piece' && g.dragging) selectPiece(null); }
+// 右键、Esc：放下拿起的子，去掉能走的点，取消正在画的箭头、选中的子和确认框
+function cancelAll() {
+  let did = false;
+  if (gesture && gesture.type !== 'pinch') { cancelGesture(); did = true; }
+  if (selected) { selectPiece(null); did = true; }
+  if (spectSel) { clearSpectSel(); did = true; }
+  if (armed) { armed = null; propsDirty = true; did = true; }
+  if (confirmFor || isShown($('confirmPop'))) { hideConfirm(); did = true; }
+  showHoverMark(null);
+  return did;
+}
+canvasEl.addEventListener('contextmenu', e => e.preventDefault());
 canvasEl.addEventListener('pointerdown', e => {
+  if (guide && canDraw(view.table)) endGuide(true);
+  if (e.button === 2) { cancelAll(); return; }
   hideConfirm(); canvasEl.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   Object.assign(pointer, { x: e.clientX, y: e.clientY, type: e.pointerType, inside: true });
   if (ptrs.size === 2) { cancelGesture(); const [a, b] = [...ptrs.values()]; gesture = { type: 'pinch', dist0: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) }; return; }
@@ -1195,7 +1223,9 @@ canvasEl.addEventListener('pointerdown', e => {
       if (hit) {
         const p = pieceAt(t, hit.f, hit.r);
         if (p && p === selected && e.pointerType === 'mouse' && held()) { selectPiece(null); gesture = { type: 'none' }; return; }
+        if (p && who(p) === mySide && myTurn() && !movesOf(t, p).length) { whyStuck(t, p); if (selected) selectPiece(null); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
         if (p && who(p) === mySide && myTurn()) { selectPiece(p); gesture = { type: 'piece', p, sx: e.clientX, sy: e.clientY, dragging: false }; return; }
+        if (p && !selected && myTurn() && p.flipBy === mySide && who(p) !== mySide) { sayOnce(`这个子翻开是${sideName(p.side)}的，归${sideName(p.side)}`); gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return; }
         if (selected) { const mv = legal.find(m => m.f === hit.f && m.r === hit.r); if (mv) { playMine(mv); gesture = { type: 'none' }; return; } selectPiece(null); }
       }
       gesture = { type: 'tap', sx: e.clientX, sy: e.clientY }; return;
@@ -1273,7 +1303,7 @@ canvasEl.addEventListener('wheel', e => {
   setZoom(zoomLv + dir);
 }, { passive: false });
 window.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (isShown($('emoPick'))) closeEmo(); else if (confirmFor) hideConfirm(); else if (isShown($('leaveAsk'))) hideAsk(); else if (isShown($('rules'))) setRules(false); else if (drawer) closeDrawer(); return; }
+  if (e.key === 'Escape') { if (isShown($('emoPick'))) closeEmo(); else if (cancelAll()) { /* 先取消手上的事 */ } else if (isShown($('leaveAsk'))) hideAsk(); else if (isShown($('rules'))) setRules(false); else if (drawer) closeDrawer(); return; }
   if (e.key === '+' || e.key === '=') { if (lockT) setZoom(zoomLv - 1); else hintPick(); }
   if (e.key === '-') setZoom(zoomLv + 1);
 });
@@ -1357,7 +1387,7 @@ let grabbing = null;
 const NET = { ws: null, wanted: false, retry: 0, myId: null, you: null, room: null, notes: [], queued: null, submitting: false, seen: false, hbReady: false };
 // 服务地址：正式部署时网页和服务同一个来源；本机联调时网页在开发包的模拟器里（localhost:8771），服务在 8792
 const SVC = new URLSearchParams(location.search).get('svc') || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.port !== '8792' ? 'ws://127.0.0.1:8792/ws' : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-const send = m => { if (NET.ws && NET.ws.readyState === 1) NET.ws.send(JSON.stringify(m)); };
+const send = m => { if (!NET.ws || NET.ws.readyState !== 1) return false; NET.ws.send(JSON.stringify(m)); return true; };
 
 function buildTables(n) {
   for (let i = 0; i < n && i < L.cells.length; i++) {
@@ -1411,12 +1441,12 @@ function syncSeat(t, sd, sv, crowdIds) {
     if (up && sv.tier >= NETCFG.top && shown(t)) feed(`${t.no} 号桌：对手换为最高级电脑`);
     return;
   }
-  if (cur && cur.userData.pid === sv.id) { if (cur.userData.state !== 'sit' && !cur.userData.moving) seatHop(t, sd, cur); return; }
+  if (cur && cur.userData.pid === sv.id) { cur.userData.away = !!sv.away; if (cur.userData.state !== 'sit' && !cur.userData.moving) seatHop(t, sd, cur); return; }
   if (cur) offSeat(t, sd, cur, crowdIds);
   let f = figs.get(sv.id);
   // 远处的桌：从桌边没名字的人里挑一个坐上去（就是他抢到了座位），没有就从门口进来
   if (!f && t !== lockT && t.anon.length) { f = t.anon.pop(); f.userData.pid = sv.id; f.userData.name = sv.name; figs.set(sv.id, f); }
-  f = f || figFor(sv.id, sv.name); f.userData.leaving = false;
+  f = f || figFor(sv.id, sv.name); f.userData.leaving = false; f.userData.away = !!sv.away;
   setFig(t, sd, f); takeSpot(f, null, null);
   if (!NET.seen) { f.position.copy(sd === 'r' ? redSeat(t) : blackSeat(t)); f.rotation.y = seatYaw(sd); setState(f, 'sit'); }
   else seatHop(t, sd, f);
@@ -1424,7 +1454,6 @@ function syncSeat(t, sd, sv, crowdIds) {
 async function seatHop(t, sd, f) { f.userData.moving = true; await hop(f, sd === 'r' ? redSeat(t) : blackSeat(t), seatYaw(sd), 'sit'); f.userData.moving = false; }
 function offSeat(t, sd, f, crowdIds) {
   if (f.userData.kind === 'bot') { dropBot(f); return; }
-  if (f.userData.afkOut) return;
   reach(f, null);
   if (f === me || (crowdIds && crowdIds.includes(f.userData.pid))) { standAside(f, t, sd); return; }
   // 远处的桌：站起来变成桌边没名字的人；人数多了，syncAnon 会让多的人走掉
@@ -1495,14 +1524,14 @@ function applyTable(v) {
   ['r', 'b'].forEach((sd, i) => syncSeat(t, sd, v.seats[i], crowdIds));
   syncCrowd(t, v.crowd);
   syncBoard(t, v.pos, v.last, v.log, v.log.length);
-  t.moveLeft = v.moveLeft; t.moveAt = performance.now();
+  t.moveLeft = v.moveLeft; t.moveAt = performance.now(); t.moveSide = side;
   syncMarks(t, v.pos && !v.result ? v.advice : [], v.last, side);
   // 自己这一局下完：失败、和棋写一句（获胜由服务的动态写）
   if (t === myTable && v.result && t.resultSeen !== v.commit) {
     t.resultSeen = v.commit; const w = v.result.winner;
     if (v.result.reason !== 'Aborted') {
       if (w === null) feed('本局和棋，不扣除奖励', 'me');
-      else if ((w === 0 ? 'r' : 'b') !== mySide) { const opp = v.seats[w]; feed(opp && opp.kind === 'human' ? `本局负于 ${opp.name}，不扣除奖励` : '本局失败，不扣除奖励', 'me'); floatText(me.position.clone().add(V3(0, 1.6, 0)), '失败', 'normal'); }
+      else if ((w === 0 ? 'r' : 'b') !== mySide) { SND.lose(); const opp = v.seats[w]; feed(opp && opp.kind === 'human' ? `本局负于 ${opp.name}，不扣除奖励` : '本局失败，不扣除奖励', 'me'); floatText(me.position.clone().add(V3(0, 1.6, 0)), '失败', 'normal'); }
     }
   }
   if (fresh) logDirty = true;
@@ -1526,7 +1555,7 @@ function onHello(m) {
   if (m.you.watching && !lockT) focusTable(tables[m.you.watching - 1], true);
   else if (lockT && lockT !== myTable && m.you.watching !== lockT.no) send({ t: 'watch', table: lockT.no });
   if (document.hidden) send({ t: 'visible', on: false });
-  ungate(); NET.retry = 0; hudTick();
+  ungate(); NET.retry = 0; NET.live = true; hudTick();
 }
 function onEvent(ev) {
   const mine = ['box', 'box-void', 'left', 'yield', 'seated', 'grab-lost', 'replaced'].includes(ev.kind), hot = ['win', 'bounty', 'grab', 'boxes'].includes(ev.kind);
@@ -1536,8 +1565,8 @@ function onEvent(ev) {
   if (ev.kind === 'grab-lost' || (ev.kind === 'grab' && grabbing && grabbing.t === t)) { grabbing = null; renderSheet(true); }
   if (t && ev.kind === 'bounty') { (t.btyDone || (t.btyDone = new Map())).set(ev.key, { name: ev.name, bot: !!ev.bot, side: ev.side, at: performance.now() }); }
   if (!t || !shown(t)) return;
-  if (ev.kind === 'timeout' || ev.kind === 'removed') afkStrike(t, ev);
   // 获胜：奖池那一摞飞几沓给赢的人
+  if (ev.kind === 'win' && ev.who === NET.myId) SND.win();
   if (ev.kind === 'win' && ev.pay > 0) {
     const f = figs.get(ev.who); if (!f) return;
     const target = payTarget(f), n = Math.max(1, Math.round(MAX_BUN * ev.pay / Math.max(1, NET.room ? NET.room.pool : 1)));
@@ -1546,47 +1575,9 @@ function onEvent(ev) {
   // 开盲盒：中了的人头顶冒一个（你自己的另有一个弹窗）
   if (ev.kind === 'boxes' && ev.got) Object.entries(ev.got).forEach(([o, v], i) => { const f = figs.get(o); if (f && o !== NET.myId) setTimeout(() => popBag(f, v, 1), i * 180); });
 }
-const orbits = new Map(), BENCH = [-3.0, -3.8, -4.6, -5.4, -6.2]; let benchN = 0;
-function makeOrbit(fig) { const g = new T.Group(); for (let i = 0; i < 7; i++) { const m = new T.Mesh(G.sphere, M.amber); m.scale.setScalar(.04); g.add(m); } scene.add(g); return { g, fig, speed: 2, a: 0 }; }
-function makeCloud(pos) {
-  const g = new T.Group(); const mat = std('#c9ced5');
-  [[0, 0, 0, .34], [.3, .05, .05, .26], [-.3, .02, -.04, .27], [.12, .18, 0, .24], [-.15, .16, .05, .22]].forEach(([x, y, z, s]) => { const m = new T.Mesh(G.ico, mat); m.position.set(x, y, z); m.scale.setScalar(s); g.add(m); });
-  g.position.copy(pos); g.scale.setScalar(.01); scene.add(g); return { g, mat };
-}
-function dropOrbit(f) { const o = orbits.get(f); if (!o) return; orbits.delete(f); scene.remove(o.g); if (o.cloud) tween(400, k => o.cloud.g.scale.setScalar(Math.max(.01, o.cs * (1 - k)))).then(() => scene.remove(o.cloud.g)); }
-// 每帧：看着的这一桌，轮到的人这一步剩不到 15 秒（或者网页切走了）就转圈，越剩越少转得越快、云越黑
-function stepOrbits(dt, time) {
-  const t = view.table && view.mode === 'table' ? view.table : null, now = performance.now();
-  let want = null, left = 0;
-  if (t && running(t) && t.moveLeft != null && !t.moving) {
-    const f = figOf(t, t.turn); left = t.moveLeft - (now - t.moveAt);
-    // 近处被镜头让开（淡掉）的人不画：小球和云会挡在镜头和棋盘之间；自己看对局卡上的倒数
-    if (f && f.userData.kind === 'human' && f.userData.state === 'sit' && left < 15000 && f.userData.opacity > .5) want = f;
-  }
-  for (const f of [...orbits.keys()]) if (f !== want) dropOrbit(f);
-  if (!want) return;
-  let o = orbits.get(want);
-  if (!o) { o = makeOrbit(want); o.cloud = makeCloud(want.position.clone().add(V3(0, 1.85, 0))); o.cs = .8; orbits.set(want, o); }
-  const k = clamp(1 - left / 15000, 0, 1); o.speed = 2 + k * 10; o.a += dt * o.speed;
-  o.g.position.copy(want.position); o.g.children.forEach((m, i) => { const a = o.a + i / 7 * Math.PI * 2; m.position.set(Math.cos(a) * .42, 1.1 + Math.sin(a * 2 + time * 2) * .12, Math.sin(a) * .42); });
-  o.cloud.g.position.copy(want.position).add(V3(0, 1.85, 0)); o.cs = .5 + k * .6; o.cloud.g.scale.setScalar(o.cs); o.cloud.mat.color.set(k > .7 ? '#8a9098' : '#c9ced5');
-}
-async function afkStrike(t, ev) {
-  const f = figs.get(ev.who); if (!f) return;
-  const o = orbits.get(f), from = o ? o.cloud.g.position.clone() : f.position.clone().add(V3(0, 1.9, 0));
-  if (ev.kind === 'timeout') { await strike(from, bpos(t, 4, ev.side === 0 ? 3 : 6, BOARD_Y + .01), false); return; }
-  // 连续两次：大雷劈到头上，变黑冒烟，弹到南边的长凳上（之后照服务的状态回到桌边或者走掉）
-  dropOrbit(f); f.userData.afkOut = true;
-  const head = f.position.clone().add(V3(0, 1.05, 0)); await strike(from, head, true);
-  burn(f); puff(head, 10, '#9aa0a8', 1);
-  const slot = V3(BENCH[benchN++ % BENCH.length], .14, L.bench.z), start = f.position.clone(); setState(f, 'fly'); takeSpot(f, null, null);
-  await tween(1500, k => { f.position.lerpVectors(start, slot, k); f.position.y = lerp(start.y, slot.y, k) + Math.sin(k * Math.PI) * 4; f.rotation.x = k * Math.PI * 4; f.rotation.y = lerp(0, Math.PI, k); }, linear);
-  f.rotation.set(0, Math.PI, 0); setState(f, 'sit'); f.position.copy(slot); puff(slot.clone().setY(.4), 5);
-  await pause(2200); f.userData.mats.forEach(m => m.color.set('#f4f1ea')); f.userData.burnt = false; f.userData.afkOut = false; setState(f, 'stand');
-}
 function onGrab(m) {
   const t = tables[m.no - 1]; if (!t) return;
-  const g = grabbing = { t, sd: m.side === 0 ? 'r' : 'b', t0: performance.now(), ms: m.ms, clicked: false };
+  const g = grabbing = { t, sd: m.side === 0 ? 'r' : 'b', t0: performance.now(), ms: m.ms, clicked: false }; SND.grab();
   if (lockT === t && zoomLv !== 0) setZoom(0);
   renderSheet(true);
   setTimeout(() => { if (grabbing === g) { grabbing = null; renderSheet(true); } }, m.ms + 800);
@@ -1599,7 +1590,7 @@ function onHand(m) {
   reach(f, gripAt(f, p.mesh.position, .07), COL.white);
   clearTimeout(f.userData.handT); f.userData.handT = setTimeout(() => { if (!t.moving) reach(f, null); }, 1400);
 }
-function onEmote(m) { if (m.who === NET.myId) return; const f = figs.get(m.who); if (f) say(f, emoItem(m.e)); }
+function onEmote(m) { if (m.who === NET.myId) return; const f = figs.get(m.who); if (f) { say(f, emoItem(m.e)); SND.pop(); } }
 function onError(m) {
   if (m.for === 'emote') { emoNote(m.message); return; }
   feed(m.message, 'me');
@@ -1643,7 +1634,7 @@ async function startHb() {
   const m = await hb.me();
   if (!m.signedIn) { gate('登录后进入全乱揭棋', '登录', () => hb.login()); if (!NET.meHooked) { NET.meHooked = true; hb.on('me', x => { if (x.signedIn && !NET.wanted) startHb(); }); } return; }
   if (m.open === false && m.why === 'not_in_scope') { gate('你不在这个红包的领取范围内'); return; }
-  gate('进入全乱揭棋大厅，可以下棋、观战和推荐着法', '进入大厅', () => connect());
+  gate('进入全乱揭棋大厅，可以下棋、观战，也可以给棋手提建议', '进入大厅', () => connect());
 }
 async function identify(nonce) {
   const id = await hb.identity({ nonce });
@@ -1657,18 +1648,37 @@ async function identify(nonce) {
 }
 // 断了就重连：1、2、4…最多 15 秒，再乘 0.5–1.5 的随机数（服务重启时几百个网页不会一起连回来）
 function connect() {
-  NET.wanted = true;
+  NET.wanted = true; SND.unlock();
   if (NET.retry) gate('连接已断开，正在重新连接…'); else gate('正在连接…');
   const ws = NET.ws = new WebSocket(SVC);
-  ws.onmessage = e => { try { onMsg(JSON.parse(e.data)); } catch (err) { console.error(err); } };
-  ws.onclose = () => {
-    if (NET.ws !== ws) return;
-    grabbing = null;
-    if (!NET.wanted) return;
-    const wait = Math.min(15000, 1000 * 2 ** NET.retry++) * (.5 + Math.random());
-    gate('连接已断开，正在重新连接…'); setTimeout(connect, wait);
-  };
+  NET.lastMsg = performance.now();
+  ws.onmessage = e => { NET.lastMsg = performance.now(); try { onMsg(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+  ws.onclose = () => lost(ws);
 }
+// 连接断了：停下手里的事，等连回来照服务的局面重摆（排着的动画不再补播，没回答的那一步摆回去）
+function lost(ws) {
+  if (NET.ws !== ws) return;
+  NET.live = false; grabbing = null;
+  cancelAll();
+  for (const t of tables) {
+    t.snap = true;
+    if (t.expect) { t.expect = null; if (t.posLine) { setPieces(t, t.posLine, t.log); refreshBoard(t); } }
+  }
+  if (!NET.wanted) return;
+  const wait = Math.min(15000, 1000 * 2 ** NET.retry++) * (.5 + Math.random());
+  gate('连接已断开，正在重新连接…'); setTimeout(connect, wait);
+}
+// 浏览器发现不了的断线（手机换网、电脑睡醒）：服务每 15 秒发一次心跳，25 秒什么都没收到就自己断开重连；
+// 自己走了一步、5 秒还没有任何回音，也马上重连（每步只有几十秒，不能干等心跳）
+function checkAlive() {
+  const ws = NET.ws, now = performance.now(), t = myTable;
+  if (!ws || !NET.live || ws.readyState !== 1) return;
+  const lostMove = t && t.expect && t.expectAt && NET.lastMsg < t.expectAt && now - t.expectAt > 5000;
+  if (now - NET.lastMsg < 25000 && !lostMove) return;
+  ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch (e) { /* 已经断了 */ }
+  lost(ws);
+}
+setInterval(checkAlive, 1000);
 // 凭证：服务签好推过来，马上交给判定器（红包站记上待结算）。交不上就过一会儿再交，只留最新的一张；
 // 红包站已经记上这么多了（重连时服务会补发最新的一张）就不再交，省一次判定
 function queueVoucher(m) { NET.queued = { voucher: m.voucher, got: m.got, claim: m.claim }; pumpVoucher(); }
@@ -1689,7 +1699,7 @@ function standUp() { send({ t: 'stand' }); }
 
 function showBagPop(v, n) {
   const el = $('bagPop'); el.className = 'bagpop shake'; showEl(el, POSE.pop, SPRING); $('bagNum').textContent = n > 1 ? `正在开启 ${n} 个盲盒` : '正在开启盲盒'; $('bagSub').textContent = '';
-  setTimeout(() => { el.classList.remove('shake'); el.classList.add(v > 0 ? 'hit' : 'miss'); $('bagNum').textContent = v > 0 ? `+${fmtS(v)}` : '未中奖'; $('bagSub').textContent = v > 0 ? '已记入，统一发放' : ''; }, 1000);
+  setTimeout(() => { if (v > 0) SND.box(); el.classList.remove('shake'); el.classList.add(v > 0 ? 'hit' : 'miss'); $('bagNum').textContent = v > 0 ? `+${fmtS(v)}` : '未中奖'; $('bagSub').textContent = v > 0 ? '已记入，统一发放' : ''; }, 1000);
   setTimeout(() => hideEl(el, POSE.pop), 2900);
 }
 // 一个盲盒在头顶冒出来、打开：中了金光一闪、飘出数字、钞票飞过去；空的就灰掉、冒一小股烟
@@ -1733,9 +1743,9 @@ function stepNames() {
     const ppu = H / (2 * camera.position.distanceTo(f.position) * t2), a = clamp((ppu - 70) / 40, 0, 1) * clamp((u.opacity - .5) * 2, 0, 1);
     if (a < .02 || !f.visible || u.state === 'fly') { if (s) s.visible = false; continue; }
     const ring = vt && f !== me && liveInk.has(u.pid) && u.table === vt ? inkOf(vt, u.pid) : null;
-    const nb = vt ? bagsOf(vt, u.pid) : 0, text = (f === me ? '你' : shortName(u.name)) + (u.think ? ' …' : ''), key = text + '|' + ring + '|' + nb;
+    const nb = vt ? bagsOf(vt, u.pid) : 0, text = (f === me ? '你' : shortName(u.name)) + (u.think ? ' …' : ''), aw = f !== me && !!u.away, key = text + '|' + ring + '|' + nb + '|' + aw;
     if (!s) { s = new T.Sprite(new T.SpriteMaterial({ sizeAttenuation: false, depthTest: false, transparent: true })); s.center.set(.5, 0); s.renderOrder = 880; scene.add(s); nameTags.set(f, s); }
-    if (s.userData.key !== key) { s.userData.key = key; if (s.material.map) s.material.map.dispose(); s.material.map = bubbleTexture(text, ring, f === me, nb); s.material.needsUpdate = true; }
+    if (s.userData.key !== key) { s.userData.key = key; if (s.material.map) s.material.map.dispose(); s.material.map = bubbleTexture(text, ring, f === me, nb, aw); s.material.needsUpdate = true; }
     const m = s.material.map.userData; u.headTop.getWorldPosition(s.position); s.position.y += .03 * (u.s0 || 1);
     const sy = NAME_PX * m.h / m.bh * 2 * t2 / H; s.scale.set(sy * m.w / m.h, sy, 1); s.material.opacity = a; s.visible = true;
   }
@@ -1758,7 +1768,7 @@ const EMOTES = [
   { id: 'fire', name: '厉害', ops: [['p', 'M24 4c3 7 11 11 11 21a11 11 0 0 1-22 0c0-6 4-9 6-13 1 3 3 5 5 6 0-5-1-9 0-14z', '#f08a2c', EINK], ['p', 'M24 25c2 3 6 5 6 9a6 6 0 0 1-12 0c0-3 3-6 6-9z', '#ffd24a']] },
   { id: 'heart', name: '感谢', ops: [['p', 'M24 41S7 30 7 18.5a8.5 8.5 0 0 1 17-2.5 8.5 8.5 0 0 1 17 2.5C41 30 24 41 24 41z', '#e0544a', EINK]] },
 ];
-const PHRASES = ['你好', '好棋', '这步妙', '想好再走', '请快一点', '谢谢推荐', '承让', '再来一局'];
+const PHRASES = ['你好', '好棋', '这步妙', '想好再走', '请快一点', '谢谢建议', '承让', '再来一局'];
 const emoItem = id => (id[0] === 'e' ? Object.assign({ kind: 'e', id }, EMOTES.find(x => x.id === id.slice(2))) : { kind: 't', id, text: PHRASES[+id.slice(2)] });
 const emoSVG = (e, px) => `<svg width="${px}" height="${px}" viewBox="0 0 48 48" aria-hidden="true">${e.ops.map(o => o[0] === 'c' ? `<circle cx="${o[1]}" cy="${o[2]}" r="${o[3]}" fill="${o[4]}"${o[5] ? ` stroke="${o[5]}" stroke-width="2.6"` : ''}/>` : o[0] === 'e' ? `<ellipse cx="${o[1]}" cy="${o[2]}" rx="${o[3]}" ry="${o[4]}" fill="${o[5]}"/>` : o[0] === 'p' ? `<path d="${o[1]}" fill="${o[2]}"${o[3] ? ` stroke="${o[3]}" stroke-width="2.6" stroke-linejoin="round"` : ''}/>` : `<path d="${o[1]}" fill="none" stroke="${o[2]}" stroke-width="2.6" stroke-linecap="round"/>`).join('')}</svg>`;
 function drawEmote(x, e, cx, cy, px) {
@@ -1943,16 +1953,16 @@ function renderLog() {
   const el = $('shLog'); el.innerHTML = rows.length || tail.length ? rows.slice(-70).join('') + tail.join('') : '<li class="empty">本局还没有走子。</li>'; el.scrollTop = el.scrollHeight;
   $('btnResign').hidden = !(t === myTable && t.view && t.view.pos && !t.view.result);
   const muted = t === myTable && t.view && t.view.muted && t.view.muted[mySide === 'r' ? 0 : 1];
-  $('btnMute').hidden = !(t === myTable && NETCFG.advice !== 'none'); $('btnMute').textContent = muted ? '开启观战推荐' : '关闭观战推荐'; $('btnMute').dataset.on = muted ? '' : '1';
+  $('btnMute').hidden = !(t === myTable && NETCFG.advice !== 'none'); $('btnMute').textContent = muted ? '开启观战建议' : '关闭观战建议'; $('btnMute').dataset.on = muted ? '' : '1';
 }
 // 别的桌的消息：动态里不弹，记录里不放
 const aboutTable = (text, t) => { const no = /^(\d+) 号桌/.exec(text); return !no || +no[1] === t.no; };
 let sheetKey = '', sheetH = 0;
 const RULE_PAY = () => `<b>奖励</b>：每局获胜可得一次奖励，金额在开局前确定：第 1 胜 ${fmt(winCap(1))}，逐次增加，第 ${LEVELS()} 胜 ${fmt(winCap(LEVELS()))}。${NETCFG.pay.bonus ? '另有加成：连胜、吃掉对方的车马炮、完成悬赏，均在本局获胜后发放。' : ''}个人上限 ${fmt(PER_HEAD())}。获胜次数越多，电脑越强。失败或和棋不扣除奖励。奖池发完即结束。`;
-const RULE_GRAB = '<b>抢座</b>：座位空出时，桌边的观战者均可抢座，先点者入座。';
-const RULE_ADV = () => (NETCFG.advice === 'none' ? RULE_GRAB : `<b>观战</b>：没有座位时可在桌边观战，为轮到的一方推荐着法${NETCFG.advice === 'pve' ? '（仅限与电脑对弈的棋桌）' : ''}：点选棋子和落点即可推荐；认同其他人的推荐，点该卡片上的「推荐」。棋手采用你推荐的着法后，你获得 1 个盲盒，记在该棋手名下；该棋手本局获胜后开启，可能获得奖励，也可能未中奖，越接近终局中奖概率越高。须留在本桌直到本局结束，中途离开则盲盒作废。<br>${RULE_GRAB}`);
-const RULE_MORE = () => { const u = UNIT(), v = n => fmt(Math.floor(n * u)); return `<details><summary>详细规则</summary>${NETCFG.pay.bonus ? `<p><b>悬赏</b>：每局开始时抽取 3 条悬赏，先完成的一方获得，该方本局获胜后发放；电脑完成的悬赏作废。完成一条后补充一条新的。★ ${v(3)}，★★ ${v(6)}，★★★ ${v(10)}，★★★★ ${v(20)}。</p><p><b>加成</b>：连胜从第 2 局起每局 +${v(2)}，最多 +${v(8)}；失败或对局未结束即离座，连胜中断。每吃掉对方一个车、马、炮 +${v(1)}。每局加成上限 ${v(ADD_MAX)}。</p>` : ''}${NETCFG.advice === 'none' ? '' : '<p><b>盲盒</b>：中奖概率开局约 30%，越接近终局越高，最高 90%；吃子的着法略高，绝杀的着法必中。一局所有盲盒合计最多为该局获胜奖励的 30%，中奖者按盲盒大小分配；随机数由本局公开的洗牌种子计算，对局结束后可复核。离开本桌、离开页面超过 1 分钟、最后 5 步未推荐，盲盒作废，作废部分留在奖池。</p>'}<p><b>对局保障</b>：每局开始时，先从奖池中预留双方本局可得的最高金额；余额不足时不能开始新的一局。</p><p><b>人和人对局</b>：同一个红包中，同一对玩家只计一次获胜；双方各走满 10 步后才可认输。连续 2 步超时会被移出座位，本局不计胜负；被移出满 3 次，10 分钟内不能入座。</p><p><b>收场</b>：临近截止时不再开新局，截止时未下完的对局不计胜负。截止前未领取的奖励由红包站统一发放。</p></details>`; };
-const RULE_JQ = '<b>全乱揭棋</b>：除将、帅外的 30 个棋子红黑混合，背面朝上随机摆放。暗子由所在半边的一方走，第一步按所在位置的棋子走法，走后翻开；翻开为哪方的棋子，就归哪方。吃掉对方的将（帅）即获胜。';
+const RULE_GRAB = '<b>抢座</b>：一局结束后座位空出时，桌边的观战者均可抢座，先点者入座。';
+const RULE_ADV = () => (NETCFG.advice === 'none' ? RULE_GRAB : `<b>观战</b>：没有座位时可在桌边观战，给轮到的一方提建议${NETCFG.advice === 'pve' ? '（仅限与电脑对弈的棋桌）' : ''}：点选棋子和落点，就是建议他这一步这样走；认同别人的建议，点那张卡片上的「同意」。棋手采用了你的建议，你获得 1 个盲盒，记在该棋手名下；该棋手本局获胜后开启，可能获得奖励，也可能未中奖，越接近终局中奖概率越高。须留在本桌直到本局结束，中途离开则盲盒作废。<button class="guidebtn" id="btnGuide">看一遍怎么提建议</button><br>${RULE_GRAB}`);
+const RULE_MORE = () => { const u = UNIT(), v = n => fmt(Math.floor(n * u)); return `<details><summary>详细规则</summary>${NETCFG.pay.bonus ? `<p><b>悬赏</b>：每局开始时抽取 3 条悬赏，先完成的一方获得，该方本局获胜后发放；电脑完成的悬赏作废。完成一条后补充一条新的。★ ${v(3)}，★★ ${v(6)}，★★★ ${v(10)}，★★★★ ${v(20)}。</p><p><b>加成</b>：连胜从第 2 局起每局 +${v(2)}，最多 +${v(8)}；失败或对局未结束即离座，连胜中断。每吃掉对方一个车、马、炮 +${v(1)}。每局加成上限 ${v(ADD_MAX)}。</p>` : ''}${NETCFG.advice === 'none' ? '' : '<p><b>盲盒</b>：中奖概率开局约 30%，越接近终局越高，最高 90%；吃子的着法略高，绝杀的着法必中。一局所有盲盒合计最多为该局获胜奖励的 30%，中奖者按盲盒大小分配；随机数由本局公开的洗牌种子计算，对局结束后可复核。离开本桌、离开页面超过 1 分钟、最后 5 步没有提建议，盲盒作废，作废部分留在奖池。</p>'}<p><b>对局保障</b>：每局开始时，先从奖池中预留双方本局可得的最高金额；余额不足时不能开始新的一局。</p><p><b>每步限时</b>：每步 ${Math.round((NETCFG.moveMs || 30000) / 1000)} 秒，超时就离开座位。对局中有人离开座位，这局暂停：桌边的人坐下就接着下，刚离开的人也能坐回去${NETCFG.opponent === 'either' ? '，剩下的一方也可以改成和电脑下' : ''}。双方都离开了，本局不计胜负。</p><p><b>收场</b>：临近截止时不再开新局，截止时未下完的对局不计胜负。截止前未领取的奖励由红包站统一发放。</p></details>`; };
+const RULE_JQ = '<b>全乱揭棋</b>：除将、帅外的 30 个棋子红黑混合，背面朝上随机摆放。暗子由所在半边的一方走，第一步按所在位置的棋子走法，走后翻开；翻开为哪方的棋子，就归哪方。双方都可以吃任何暗子，吃掉时翻开，是自己的棋子也照样拿掉。吃掉对方的将（帅）即获胜。';
 // 停靠条的内容：状态一行，主按钮，方案为空时的提示，⋯ 里的说明和演示
 const BOX_SVG = '<svg width="15" height="15" viewBox="0 0 56 56" aria-hidden="true"><rect x="8" y="22" width="40" height="29" rx="5" fill="#c8372d"/><rect x="4" y="12" width="48" height="13" rx="4" fill="#e04a3e"/><rect x="4" y="22" width="48" height="3" fill="#f2c14e"/></svg>';
 const HALL_HOW = () => RULE_JQ + '<br>' + RULE_PAY() + '<br>' + RULE_ADV() + RULE_MORE();
@@ -1962,13 +1972,21 @@ function sheetState(t) {
   const v = t.view || {}, nm = f => (f ? (f === me ? '你' : f.userData.kind === 'bot' ? '电脑' : f.userData.name) : ''), title = `${t.no} 号桌`, closed = NET.room && NET.room.closed;
   const how = RULE_ADV() + '<br>' + RULE_PAY() + '<br>' + RULE_JQ + RULE_MORE(), grabs = v.grabs && v.grabs.length;
   if (t === myTable) {
-    const opp = figOf(t, other(mySide)), run = running(t);
-    const text = !run ? (v.result ? '本局已结束' : opp ? '正在开始新的一局' : NETCFG.opponent === 'bot' ? '正在安排电脑对手' : '正在等待对手入座') : t.turn === mySide ? '轮到你' : opp && opp.userData.kind === 'human' ? `${nm(opp)} 思考中` : '电脑思考中';
-    return { title, st: { text, sub: `你执${sideName(mySide)}，对手：${opp ? nm(opp) : '等待入座'}`, mine: myTurn() }, duel: run ? duelOf(t) : null, actions: [], hint: NETCFG.advice === 'none' ? '' : '观战者推荐的着法显示在这里', how: RULE_JQ + '<br>' + RULE_PAY() + RULE_MORE() };
+    const opp = figOf(t, other(mySide)), run = running(t), bot = NETCFG.opponent === 'either' ? [['bot', '和电脑下', 'primary']] : [];
+    const myHow = RULE_JQ + '<br>' + RULE_PAY() + RULE_MORE(), adv = NETCFG.advice === 'none' ? '' : '观战者的建议显示在这里';
+    // 对局中对方离开了：这局暂停，等人坐下接着下，也可以叫电脑
+    if (vacantOf(t)) return { title, st: { text: '对方离开了座位，这局暂停', sub: NETCFG.opponent === 'either' ? '有人坐下就接着下，也可以和电脑下' : '有人坐下就接着下' }, actions: bot, hint: '', how: myHow };
+    // 开局前对面空着：一直等真人；有电脑的红包随时可以改成和电脑下
+    if (!run && !opp && !v.result) return { title, st: { text: NETCFG.opponent === 'bot' ? '正在安排电脑对手' : '正在等真人入座', sub: `你执${sideName(mySide)}${NETCFG.opponent === 'either' ? '，也可以和电脑下' : ''}` }, actions: NETCFG.opponent === 'bot' ? [] : bot, hint: '', how: myHow };
+    const text = !run ? (v.result ? '本局已结束' : '正在开始新的一局') : t.turn === mySide ? '轮到你' : opp && opp.userData.kind === 'human' ? `${nm(opp)} 思考中` : '电脑思考中';
+    return { title, st: { text, sub: `你执${sideName(mySide)}，对手：${opp ? nm(opp) : '等待入座'}`, mine: myTurn() }, duel: run ? duelOf(t) : null, actions: [], hint: adv, how: myHow };
   }
   // 你能抢的座位空出来了：状态写哪边空了，右边的主按钮就是抢座
   if (grabbing && grabbing.t === t) return { title, st: { text: `${sideName(grabbing.sd)}座位空缺`, sub: '先点「抢座」的观战者入座' }, actions: [['grab', '抢座', 'primary grab']], urgent: true, hint: '', how };
   const canSit = !myTable && !closed && !grabs;
+  // 对局中空出来的座位：桌边的人谁先坐谁接着下（刚离开的人也能坐回去）
+  const vac = vacantOf(t);
+  if (vac) return { title, st: { text: `${sideName(vac)}座位空着，这局暂停`, sub: `坐下就接着下这一局，对手是 ${nm(figOf(t, other(vac)))}` }, actions: myTable ? [] : [['sit', '坐下接着下', 'primary']], urgent: true, hint: '', how };
   if (!t.redFig && !t.blackFig) return { title, st: { text: '空桌', sub: closed || '入座即开始对局，获胜可得奖励' }, actions: canSit ? [['sit', '入座对局', 'primary']] : [], hint: '', how: HALL_HOW() };
   const red = nm(t.redFig) || '空位', black = nm(t.blackFig) || '空位', boxes = myPending(t), humansSeated = [t.redFig, t.blackFig].filter(f => f && f.userData.kind === 'human').length;
   // 一边有人在等对手：别人可以坐下来下
@@ -1976,7 +1994,7 @@ function sheetState(t) {
   if (!running(t) || grabs) { const g = grabs && v.grabs[0]; return { title, st: { text: '换人中', sub: g ? `${sideName(g.side ? 'b' : 'r')}座位空缺，观战者可抢座` : '本局已结束，观战者可抢座', boxes }, actions: [], hint: '', how }; }
   const turnFig = figOf(t, t.turn), botTurn = !!turnFig && turnFig.userData.kind === 'bot';
   const vs = `${red} vs ${black}`, turnTxt = botTurn ? '电脑思考中' : `轮到 ${t.turn === 'r' ? red : black}`;
-  const hint = NETCFG.advice === 'none' ? '' : botTurn ? `电脑思考中，轮到${sideName(other(t.turn))}后可推荐着法` : v.adviceOpen ? `轮到${sideName(t.turn)}。点选棋子和落点，即可推荐一步着法。` : NETCFG.advice === 'pve' ? '本红包只在与电脑对弈的棋桌开启观战推荐' : '';
+  const hint = NETCFG.advice === 'none' ? '' : botTurn ? `电脑思考中，轮到${sideName(other(t.turn))}后可以提建议` : v.adviceOpen ? `轮到${sideName(t.turn)}。点选棋子和落点，就是建议这一步这样走。` : NETCFG.advice === 'pve' ? '本红包只在与电脑对弈的棋桌开启观战推荐' : '';
   return { title, st: { text: vs, sub: turnTxt, boxes }, duel: duelOf(t), actions: [], hint, how };
 }
 // 两边各一块：转到哪边看，左右就跟着换（横着看时红方在左，左边那块就是红方）；轮到的一方写这一步还剩几秒
@@ -1987,7 +2005,7 @@ function duelOf(t) {
     const i = sd === 'r' ? 0 : 1, f = figOf(t, sd), bot = !f || f.userData.kind === 'bot', q = v.quotes && v.quotes[i], sv = v.seats && v.seats[i];
     // 不拿奖励的人：已领取的、发红包的人（服务那边都按拿满算），写清楚是哪一种
     const note = sv && sv.kind === 'human' ? (sv.sender ? '不拿奖励' : sv.claimed ? '已领取' : null) : null;
-    return { sd, name: bot ? '电脑' : f === me ? '你' : f.userData.name, bot, lv: bot && f ? f.userData.tier : 0, turn: t.turn === sd, me: f === me, amt: q ? (q.full ? -1 : q.total) : null, note, n: v.bounties ? v.bounties.won[i].length : 0, left: t.turn === sd && !bot ? left : null };
+    return { sd, name: bot ? '电脑' : f === me ? '你' : f.userData.name, bot, lv: bot && f ? f.userData.tier : 0, turn: t.turn === sd, me: f === me, amt: q ? (q.full ? -1 : q.total) : null, note, n: v.bounties ? v.bounties.won[i].length : 0, left: t.turn === sd && t.moveSide === sd && !bot ? left : null };
   };
   return redLeft ? [one('r'), one('b')] : [one('b'), one('r')];
 }
@@ -2008,7 +2026,7 @@ function renderSheet(force) {
   const t = view.table, s = sheetState(t), key = JSON.stringify([t.no, myTable && myTable.no, s]);
   if (!force && key === sheetKey) return; sheetKey = key;
   $('shTitle').textContent = s.title; $('sheet').querySelector('.bar').classList.toggle('urgent', !!s.urgent); renderTop();
-  const n = s.st.boxes, boxTag = n ? `<span class="boxes" title="持有 ${n} 个盲盒，采用你推荐着法的一方获胜后开启" aria-label="持有 ${n} 个盲盒">${BOX_SVG}×${n}</span>` : '';
+  const n = s.st.boxes, boxTag = n ? `<span class="boxes" title="持有 ${n} 个盲盒，采用了你的建议的一方获胜后开启" aria-label="持有 ${n} 个盲盒">${BOX_SVG}×${n}</span>` : '';
   const stEl = $('shSt'), prev = {}; stEl.querySelectorAll('.sd').forEach(e => { prev[e.dataset.side] = { r: e.getBoundingClientRect(), v: e.dataset.v }; });
   stEl.classList.toggle('du', !!s.duel);
   stEl.innerHTML = s.duel ? duelHTML(s.duel, boxTag) : `<b class="${s.st.mine ? 'mine' : ''}"><span class="stt">${esc(s.st.text)}</span>${boxTag}</b><small>${esc(s.st.sub)}</small>`;
@@ -2032,6 +2050,7 @@ function renderSheet(force) {
 function act(id) {
   const t = view.table; if (!t) return;
   if (id === 'sit') send({ t: 'sit', table: t.no });
+  else if (id === 'bot') send({ t: 'bot' });
   else if (id === 'grab') { if (grabbing && grabbing.t === t && !grabbing.clicked) { grabbing.clicked = true; send({ t: 'grab', table: t.no, side: grabbing.sd === 'r' ? 0 : 1 }); } }
 }
 // ---------- 行棋方案：看棋的人提的步，合在一起排成一排按钮 ----------
@@ -2063,10 +2082,10 @@ function propBounty(t, m) {
 function propGlyph(t, m) { const p = pieceAt(t, m.from[0], m.from[1]); if (!p) return ''; return p.revealed ? `<span class="gl ${p.side}">${CH[p.side][p.real]}</span>` : '<span class="gl x" title="暗子"></span>'; }
 function propCardHTML(t, m, i, playing, me1) {
   const has = m.mine, sel = armed === m, n = m.owners.size;
-  // 第三行：几个人推荐、是谁（你在最前，最多写 3 个名字）。右边的按钮只写一个动作：观战者「推荐」/「✓ 已推荐」，棋手「采用」；不能推荐时不放按钮
-  const names = (m.names || []).map(o => (o.id === NET.myId ? '你' : o.name)), list3 = has ? ['你', ...names.filter(x => x !== '你')] : names, who = `${n} 人推荐：${list3.slice(0, 3).join('、')}${n > 3 ? ' 等' : ''}`, fx = propFx(t, m);
+  // 第三行：几个人建议、是谁（你在最前，最多写 3 个名字）。右边的按钮只写一个动作：观战者「同意」/「✓ 已同意」（自己提的写「✓ 我的建议」），棋手「采用」；不能提建议时不放按钮
+  const names = (m.names || []).map(o => (o.id === NET.myId ? '你' : o.name)), list3 = has ? ['你', ...names.filter(x => x !== '你')] : names, who = `${n} 人建议：${list3.slice(0, 3).join('、')}${n > 3 ? ' 等' : ''}`, fx = propFx(t, m);
   const act = playing && m.side === mySide ? `<button class="pa go primary" data-a="play" data-i="${i}">采用</button>`
-    : canVote(t, m) ? `<button class="vote" data-a="vote" data-i="${i}" aria-pressed="${has}" style="--me:${me1}" aria-label="${has ? '已推荐，点击取消推荐' : '推荐这步着法'}">${has ? '✓ 已推荐' : '推荐'}</button>` : '';
+    : canVote(t, m) ? `<button class="vote" data-a="vote" data-i="${i}" aria-pressed="${has}" style="--me:${me1}" aria-label="${has ? '已同意，点击取消' : '同意这一步'}">${has ? (m.names && m.names[0] && m.names[0].id === NET.myId ? '✓ 我的建议' : '✓ 已同意') : '同意'}</button>` : '';
   return `<button class="pmain" data-i="${i}" aria-pressed="${sel}">${propGlyph(t, m)}<span class="ptx"><b>${esc(m.text)}</b>${fx ? `<small>${fx}</small>` : ''}<small class="pw"><i></i>${esc(who)}</small></span></button>${act}`;
 }
 // 走了的卡片：钉在原地，缩小、淡掉再拿走，别的卡片同时滑过去补位
@@ -2088,7 +2107,13 @@ function renderProps() {
   let hint = el.querySelector(':scope > .hint');
   if (!list.length) {
     cards.forEach(c => dropCard(el, c, before.get(c.dataset.k)));
-    if (sheetHint) { if (!hint) { hint = document.createElement('p'); hint.className = 'hint'; el.appendChild(hint); if (MO) MO.animate(hint, { opacity: [0, 1] }, { duration: .25, delay: cards.length ? .12 : 0 }); } if (hint.textContent !== sheetHint) hint.textContent = sheetHint; }
+    if (sheetHint) {
+      if (!hint) { hint = document.createElement('p'); hint.className = 'hint'; el.appendChild(hint); if (MO) MO.animate(hint, { opacity: [0, 1] }, { duration: .25, delay: cards.length ? .12 : 0 }); }
+      // 第一次演示怎么提建议：这一行换成引导的话和「知道了」
+      const gh = guide && guide.t === t ? GUIDE_HTML : '';
+      hint.classList.toggle('guidehint', !!gh);
+      if (gh) { if (hint.innerHTML !== gh) hint.innerHTML = gh; } else if (hint.textContent !== sheetHint) hint.textContent = sheetHint;
+    }
     else if (hint) hint.remove();
     setHl(null); el._list = []; if (confirmFor) hideConfirm(); return;
   }
@@ -2103,6 +2128,7 @@ function renderProps() {
   });
   byK.forEach(c => dropCard(el, c, before.get(c.dataset.k)));
   el._list = list; el.scrollLeft = keep;
+  if (t !== myTable && !guide) { const vb = el.querySelector('button.vote[aria-pressed="false"]'); if (vb) requestAnimationFrame(() => tipVote(vb)); }
   if (MO) for (const c of el.querySelectorAll(':scope > .pcard')) {
     if (c._gone) continue;
     if (fresh.has(c)) { MO.animate(c, { opacity: [0, 1], scale: [.9, 1] }, SPRING); continue; }
@@ -2167,10 +2193,17 @@ function renderRules() {
   const y = NET.you, notes = NET.notes || [];
   const role = !y ? '' : y.role === 'sender' ? '你是发红包的人，可以下棋和观战，不拿奖励、不得盲盒。' : y.claimed ? '已领取，之后获胜和盲盒不再发放奖励。' : y.full ? '已达个人上限，之后获胜不再发放。' : '';
   const mine = !y ? '' : `<div class="mine"><p><b>我的奖励</b>：已获胜 ${y.wins} 次，已获得 ${fmt(y.got)}。${role}</p>${y.got > 0 && !y.claimed ? '<button id="btnClaim">现在领取</button>' : ''}</div>`;
-  $('rulesHow').innerHTML = notes.map(n => `<p class="note">${esc(n)}</p>`).join('') + mine + (view.mode === 'table' && view.table ? sheetState(view.table).how : HALL_HOW());
+  const html = notes.map(n => `<p class="note">${esc(n)}</p>`).join('') + mine + (view.mode === 'table' && view.table ? sheetState(view.table).how : HALL_HOW());
+  // 文字真的变了才重写；重写时「详细规则」这类折叠的保持原来的展开、收起
+  const el = $('rulesHow'); if (el._html === html) return; el._html = html;
+  const open = [...el.querySelectorAll('details')].map(d => d.open);
+  el.innerHTML = html;
+  el.querySelectorAll('details').forEach((d, i) => { if (open[i]) d.open = true; });
 }
 function setRules(on) { if (on) { closeDrawer(); renderRules(); } setShown($('rules'), on, POSE.drop); $('btnRules').setAttribute('aria-expanded', String(on)); }
-$('rulesHow').addEventListener('click', e => { if (e.target.closest('#btnClaim')) askCard('现在领取？', '领取后，本红包内获胜和盲盒不再发放奖励。不领取也可以，截止时自动发放。', '领取', '暂不领取', () => send({ t: 'claim' }), 'claim'); });
+$('rulesHow').addEventListener('click', e => {
+  if (e.target.closest('#btnGuide')) { setRules(false); if (!startGuide(view.mode === 'table' ? view.table : null)) feed('走到一张轮到真人走棋的棋桌边，再看怎么提建议', 'me'); return; }
+  if (e.target.closest('#btnClaim')) askCard('现在领取？', '领取后，本红包内获胜和盲盒不再发放奖励。不领取也可以，截止时自动发放。', '领取', '暂不领取', () => send({ t: 'claim' }), 'claim'); });
 $('btnMute').addEventListener('click', () => { send({ t: 'mute', on: !!$('btnMute').dataset.on }); setTimeout(() => { logDirty = true; }, 300); });
 $('btnResign').addEventListener('click', () => askCard('认输？', '本局记为失败，不扣除奖励，连胜中断。', '认输', '继续对局', () => send({ t: 'resign' }), 'resign'));
 let hudAt = 0, backKey = '';
@@ -2243,10 +2276,12 @@ function hudTick() {
   if (myTable && zoomLv !== 0 && myTurn()) { const k = myTable.no + ':' + (myTable.log || []).length; if (k !== backKey) { backKey = k; setZoom(0); } }
 }
 // 页面切到后台、回到前台告诉服务（离开页面超过 1 分钟，持有的盲盒作废）
-document.addEventListener('visibilitychange', () => send({ t: 'visible', on: !document.hidden }));
+document.addEventListener('visibilitychange', () => { send({ t: 'visible', on: !document.hidden }); if (!document.hidden) checkAlive(); });
 $('btnBackTo').addEventListener('click', () => setZoom(0));
 $('btnPool').addEventListener('click', () => setRules(!isShown($('rules'))));
 $('btnRules').addEventListener('click', () => setRules(!isShown($('rules'))));
+$('btnSnd').addEventListener('click', () => { SND.set(!SND.on); renderSnd(); });
+$('props').addEventListener('click', e => { if (e.target.closest('#guideOk')) endGuide(true); });
 $('rulesClose').addEventListener('click', () => setRules(false));
 // 这条胶囊里还有 ↺ ↻（它们自己处理点击），这里只管 + − 和三档
 $('zoomBar').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.id === 'zIn') setZoom(zoomLv - 1); else if (b.id === 'zOut') setZoom(zoomLv + 1); else if (b.dataset.lv != null) setZoom(+b.dataset.lv); });
@@ -2280,6 +2315,269 @@ function updateDims() {
 }
 window.addEventListener('resize', updateDims);
 
+// ---------- 音效（试玩反馈第 13 条）：现在都是网页现场合成的；以后落子、吃子、翻开换成真的木头声 ----------
+// 只放看着的这一桌和自己的事，远处的桌不出声。默认开、音量放低；顶栏一个开关，按设备记住。
+// 浏览器要先有一次点击才出声：点「进入大厅」那一下解锁。
+const SND = (() => {
+  let ac = null, out = null, on = true;
+  try { on = localStorage.getItem('jq.sound') !== '0'; } catch (e) { /* 读不到就默认开 */ }
+  const ok = () => on && ac && ac.state === 'running';
+  const env = (node, t0, peak, dec) => { const g = ac.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(peak, t0 + .004); g.gain.exponentialRampToValueAtTime(.0001, t0 + dec); node.connect(g); g.connect(out); };
+  const noise = dur => { const b = ac.createBuffer(1, Math.ceil(ac.sampleRate * dur), ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const n = ac.createBufferSource(); n.buffer = b; return n; };
+  const tone = (type, f0, f1, at, peak, dec) => { const t0 = ac.currentTime + at, o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t0); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t0 + dec); env(o, t0, peak, dec); o.start(t0); o.stop(t0 + dec + .02); };
+  const hiss = (freq, q, at, peak, dec) => { const t0 = ac.currentTime + at, n = noise(dec + .02), bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q; n.connect(bp); env(bp, t0, peak, dec); n.start(t0); };
+  const knock = (f0, f1, peak) => { tone('triangle', f0, f1, 0, peak, .09); hiss(2400, 1.4, 0, peak * .9, .05); };
+  const api = {
+    get on() { return on; },
+    unlock() { try { if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); out = ac.createGain(); out.gain.value = .5; out.connect(ac.destination); } if (ac.state === 'suspended') ac.resume(); } catch (e) { /* 没有声音也能玩 */ } },
+    set(v) { on = v; try { localStorage.setItem('jq.sound', v ? '1' : '0'); } catch (e) { /* 记不住就算了 */ } if (v) api.unlock(); },
+    pick() { if (ok()) tone('triangle', 900, 700, 0, .18, .03); },
+    place() { if (ok()) knock(620, 420, .5); },
+    capture() { if (ok()) { knock(480, 300, .62); hiss(1600, 1.2, .045, .35, .06); } },
+    flip() { if (ok()) { hiss(3200, 2, 0, .3, .018); hiss(2600, 2, .045, .26, .022); } },
+    check() { if (ok()) { tone('sine', 150, 90, 0, .5, .22); tone('sine', 150, 90, .2, .5, .26); } },
+    turn() { if (ok()) { tone('sine', 660, 0, 0, .14, .16); tone('sine', 880, 0, .11, .14, .2); } },
+    tick() { if (ok()) tone('sine', 1250, 0, 0, .14, .05); },
+    timeout() { if (ok()) { tone('sine', 180, 90, 0, .45, .35); tone('triangle', 240, 120, .02, .18, .3); } },
+    win() { if (ok()) [523, 659, 784].forEach((f, i) => tone('sine', f, 0, i * .12, .18, .3)); },
+    lose() { if (ok()) [523, 440, 349].forEach((f, i) => tone('sine', f, 0, i * .14, .14, .32)); },
+    box() { if (ok()) { tone('sine', 1320, 0, 0, .16, .4); tone('sine', 1760, 0, .06, .12, .45); } },
+    grab() { if (ok()) { tone('sine', 880, 0, 0, .14, .1); tone('sine', 880, 0, .14, .14, .12); } },
+    pop() { if (ok()) tone('sine', 600, 900, 0, .1, .07); },
+  };
+  addEventListener('pointerdown', () => { if (on) api.unlock(); }, { passive: true });
+  return api;
+})();
+function renderSnd() { const b = $('btnSnd'); if (!b) return; b.setAttribute('aria-pressed', String(SND.on)); b.setAttribute('aria-label', SND.on ? '声音：开' : '声音：关'); b.classList.toggle('off', !SND.on); }
+
+// ---------- 观战提建议的引导（试玩反馈第 14 条） ----------
+// 第一次走到一张能提建议的桌边时演示一遍：一根半透明的手指把轮到的一方的一个子拖到能去的点，画出箭头；
+// 下面一句话和「知道了」。按设备记住只演示一次，规则页里可以再看。第一次出现别人的建议卡片时，指一下「同意」。
+const GUIDE = { advice: 'jq.guide.advice', vote: 'jq.guide.vote' };
+const seenGuide = k => { try { return localStorage.getItem(k) === '1'; } catch (e) { return true; } };
+const markGuide = k => { try { localStorage.setItem(k, '1'); } catch (e) { /* 记不住就下次再演示 */ } };
+let guide = null;
+const GUIDE_HTML = '<span>把一个子拖到落点，或者先点子再点落点，就是给棋手的建议。棋手采用了，你获得 1 个盲盒。</span><button class="primary" id="guideOk">知道了</button>';
+function startGuide(t) {
+  if (guide || !t || myTable || !canDraw(t) || t.moving || !t.pieces.length || propsOf(t).length) return false;
+  // 演示挑一步不吃子的、离棋盘中间近的走法，看得清，也不会让人以为是在吃子
+  const side = drawSide(t); let best = null;
+  for (const p of t.pieces) {
+    if (p.captured || !legalFrom(t, p, side)) continue;
+    for (const mv of movesOf(t, p)) { if (mv.cap) continue; const d = Math.hypot(mv.f - 4, mv.r - 4.5) + Math.hypot(p.f - 4, p.r - 4.5) * .5 - Math.min(3, Math.hypot(mv.f - p.f, mv.r - p.r)) * .9; if (!best || d < best.d) best = { p, mv, d }; }
+  }
+  if (!best) return false;
+  const finger = new T.Mesh(new T.SphereGeometry(.032, 16, 12), new T.MeshBasicMaterial({ color: '#3b4048', transparent: true, opacity: 0, depthTest: false }));
+  finger.renderOrder = 950; scene.add(finger);
+  guide = { t, from: [best.p.f, best.p.r], to: [best.mv.f, best.mv.r], start: performance.now(), finger };
+  propsDirty = true;
+  return true;
+}
+function endGuide(seen) {
+  if (!guide) return; scene.remove(guide.finger); guide.finger.geometry.dispose(); guide.finger.material.dispose(); guide = null;
+  clearPreview(); propsDirty = true; if (seen) markGuide(GUIDE.advice);
+}
+function stepGuide(now) {
+  const t = view.mode === 'table' ? view.table : null;
+  if (!guide) { if (t && !seenGuide(GUIDE.advice)) startGuide(t); return; }
+  // 换了桌、出现了别人的建议卡片：先收起来，下次再演示
+  if (guide.t !== t || propsOf(t).length) { endGuide(false); return; }
+  // 一遍 2.6 秒：手指出现在子上，拖到落点，箭头留一会儿；轮到电脑或者局面变了就停在那里
+  const live = canDraw(t) && !t.moving && pieceAt(t, guide.from[0], guide.from[1]), k = (now - guide.start) % 2600, fm = guide.finger.material;
+  if (!live) { fm.opacity = 0; clearPreview(); return; }
+  const a = bpos(t, guide.from[0], guide.from[1], PIECE_Y + .05), b = bpos(t, guide.to[0], guide.to[1], PIECE_Y + .05), u = clamp((k - 350) / 900, 0, 1), e = ringEase(u);
+  guide.finger.position.copy(a).lerp(b, e); guide.finger.position.y += Math.sin(e * Math.PI) * .06;
+  fm.opacity = k < 250 ? k / 250 * .6 : k > 2300 ? (2600 - k) / 300 * .6 : .6; guide.finger.scale.setScalar(k < 350 ? 1.25 - .25 * k / 350 : 1);
+  if (u >= 1 && k < 2300) setPreview(t, guide.from, guide.to, false, inkOf(t, NET.myId)); else clearPreview();
+}
+// 第一次出现别人的建议卡片：指一下「同意」
+let tipEl = null;
+function tipVote(btn) {
+  if (tipEl || seenGuide(GUIDE.vote)) return;
+  markGuide(GUIDE.vote);
+  const r = btn.getBoundingClientRect(); tipEl = document.createElement('div'); tipEl.className = 'tip'; tipEl.textContent = '点「同意」，表示你也建议这样走';
+  document.body.appendChild(tipEl); const w = tipEl.offsetWidth;
+  tipEl.style.left = `${clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8)}px`; tipEl.style.top = `${r.top - tipEl.offsetHeight - 10}px`; tipEl.style.setProperty('--ax', `${r.left + r.width / 2 - clamp(r.left + r.width / 2 - w / 2, 8, innerWidth - w - 8)}px`);
+  if (MO) MO.animate(tipEl, { opacity: [0, 1], y: [6, 0] }, SPRING);
+  const done = () => { if (!tipEl) return; const el = tipEl; tipEl = null; removeEventListener('pointerdown', done, true); if (MO) whenDone(MO.animate(el, { opacity: 0 }, { duration: .2 }), () => el.remove()); else el.remove(); };
+  setTimeout(done, 6000); setTimeout(() => addEventListener('pointerdown', done, true), 50);
+}
+
+// ---------- 将军：棋盘上方飞起来的弧线（试玩反馈第 6 条） ----------
+// 每个正在将军的子画一条红色虚线：从它头顶起飞，越过中间的子，落在被将的将（帅）头上，一个小光点沿线一遍遍飞过去；
+// 离得越远飞得越高。和观战者的建议（贴着棋盘画的箭头）不一样。将军期间文字一直显示：被将的一方轮到自己时
+// 「你被将军了，这一步要保住帅」，别人「黑方将军」。翻开的暗子是对方的、反过来将了自己，也照样画（按公开的局面算）。
+const CHECK_RED = '#e5484d';
+let checkKey = '', checkObjs = [], checkLabel = null, checkT = null, checkSeen = '';
+function checksOf(t) {
+  const p = t && t.posObj; if (!p || !running(t) || vacantOf(t) || t.moving) return [];
+  const out = [];
+  for (const side of [0, 1]) { const k = p.king[side]; if (k == null || k >= 90) continue; const from = p.attackers(k, side ^ 1); if (from.length) out.push({ side, king: k, from }); }
+  return out;
+}
+function clearCheck() { for (const o of checkObjs) { scene.remove(o); o.geometry.dispose(); o.material.dispose(); } checkObjs = []; if (checkLabel) checkLabel.visible = false; }
+function checkArc(t, from, to) {
+  const a = bpos(t, fileOf(from), rankOf(from), PIECE_Y + .03), b = bpos(t, fileOf(to), rankOf(to), PIECE_Y + .03), d = a.distanceTo(b);
+  // 往上飞，也往侧面弯一点：镜头差不多是从上往下看的，只往上弯看起来就是一条直线
+  const mid = a.clone().lerp(b, .5), side = V3(b.z - a.z, 0, a.x - b.x).normalize(); mid.y += .08 + .26 * d; mid.addScaledVector(side, .1 + .18 * d);
+  const curve = new T.QuadraticBezierCurve3(a, mid, b), len = curve.getLength();
+  const mat = new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { len: { value: len }, phase: { value: 0 }, color: { value: new T.Color(CHECK_RED) } },
+    vertexShader: 'varying float u; void main(){ u = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float len, phase; uniform vec3 color; varying float u;
+      void main(){ float x = u * len; float dash = step(0.45, fract(x / 0.045)); float dot1 = exp(-pow((u - phase) * len / 0.03, 2.0));
+        float a = max(dash * 0.85, dot1) * smoothstep(0.0, 0.04, u) ; gl_FragColor = vec4(mix(color, vec3(1.0), dot1 * 0.6), a); }` });
+  const m = new T.Mesh(new T.TubeGeometry(curve, 48, COARSE ? .011 : .007, 6, false), mat); m.renderOrder = 6; m.userData.speed = .9 / Math.max(.4, len); return m;
+}
+function checkText(t, c) {
+  const kingName = CH[c.side === 0 ? 'r' : 'b'].K, mine = t === myTable && (c.side === 0 ? 'r' : 'b') === mySide && t.turn === mySide;
+  return mine ? `你被将军了，这一步要保住${kingName}` : `${sideName(c.side === 0 ? 'b' : 'r')}将军`;
+}
+function stepCheck(now) {
+  const t = view.mode === 'table' ? view.table : myTable;
+  const cs = checksOf(t), key = t && cs.length ? `${t.no}|${t.posLine}|${t === myTable ? mySide : ''}` : '';
+  if (key !== checkKey) {
+    checkKey = key; clearCheck(); checkT = t;
+    if (cs.length) {
+      for (const c of cs) for (const f of c.from) { const m = checkArc(t, f, c.king); scene.add(m); checkObjs.push(m); }
+      // 被将的将（帅）脚下一圈红
+      for (const c of cs) { const ring = new T.Mesh(new T.RingGeometry(.075, .09, 40), new T.MeshBasicMaterial({ color: CHECK_RED, transparent: true, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.copy(bpos(t, fileOf(c.king), rankOf(c.king), BOARD_Y + .002)); ring.renderOrder = 5; ring.userData.pulse = true; scene.add(ring); checkObjs.push(ring); }
+      // 文字放在被将那一方的桌边上方，一直显示到解了
+      const c = cs.find(x => x.side === (t.turn === 'r' ? 0 : 1)) || cs[0];
+      if (!checkLabel) { checkLabel = makeLabel(' ', CHECK_RED); scene.add(checkLabel); }
+      setLabel(checkLabel, checkText(t, c), CHECK_RED); checkLabel.visible = true;
+      // 挂在被将那一方的桌边外面（不挡桌边的流光倒计时）
+      checkLabel.position.copy(tw(t, 0, TABLE_Y - .02, (c.side === 0 ? 1 : -1) * (TOP_D / 2 + .1))); checkLabel.center.set(.5, 1.1);
+      const seen = `${t.no}|${t.ply}`; if (seen !== checkSeen) { checkSeen = seen; SND.check(); }
+    }
+  }
+  for (const o of checkObjs) {
+    if (o.userData.pulse) { o.material.opacity = .55 + .35 * Math.sin(now / 180); continue; }
+    o.material.uniforms.phase.value = reduceMotion ? -1 : ((now / 1000) * o.userData.speed) % 1.15;
+  }
+}
+
+// ---------- 桌边流光：每步限时（试玩反馈第 3 条，演示 docs/ring-countdown-demo.html） ----------
+// 光沿桌面边缘顺时针流。轮到哪一方，光铺满这一方那条桌边：这一方左手边那一端固定，另一端随时间往回收，
+// 绿 → 黄 → 红。走棋以后光从这一方左手边拐过桌角流到对面，路上拉长，到了正好铺满对面那条边；前后两端都连续移动。
+// 最后 5 秒：光越来越粗、光晕越来越大，每到整秒亮一下；这一方的桌边往桌面里泛光；左手边那一端旁边的数字变大、每秒弹一下。
+// 只画看着的这一桌。路线按桌子自己的方向算（红方在 +z），挂在桌子的 group 上。
+const RING = (() => {
+  const inset = .022, rr = .05, hw = TOP_W / 2 - inset, hd = TOP_D / 2 - inset, c = Math.PI * rr / 2, W = 2 * hw - 2 * rr, H = 2 * hd - 2 * rr;
+  const arc = (cx, cz, a0) => ({ len: c, at: u => { const a = a0 + u * Math.PI / 2; return [cx + rr * Math.cos(a), cz + rr * Math.sin(a), -Math.sin(a), Math.cos(a)]; } });
+  const seg = (ax, az, bx, bz, len) => ({ len, at: u => [ax + (bx - ax) * u, az + (bz - az) * u, (bx - ax) / len, (bz - az) / len] });
+  // 从红方左手边那一端（-x，+z）起，顺时针：左边、黑方那条边、右边、红方那条边
+  const P = [arc(-hw + rr, hd - rr, Math.PI / 2), seg(-hw, hd - rr, -hw, -hd + rr, H), arc(-hw + rr, -hd + rr, Math.PI), seg(-hw + rr, -hd, hw - rr, -hd, W),
+    arc(hw - rr, -hd + rr, Math.PI * 1.5), seg(hw, -hd + rr, hw, hd - rr, H), arc(hw - rr, hd - rr, 0), seg(hw - rr, hd, -hw + rr, hd, W)];
+  const PER = 2 * (W + H) + 4 * c;
+  const at = s => { s = ((s % PER) + PER) % PER; for (const p of P) { if (s <= p.len) return p.at(p.len ? s / p.len : 0); s -= p.len; } return P[0].at(0); };
+  return { PER, HALF: PER / 2, EW: W, at, hw: TOP_W / 2, hd: TOP_D / 2 };
+})();
+const RING_STOPS = [[1, [47, 191, 143]], [.5, [240, 168, 48]], [.22, [229, 72, 77]], [0, [229, 72, 77]]];
+function ringColor(f) { for (let i = 0; i < RING_STOPS.length - 1; i++) { const [fa, ca] = RING_STOPS[i], [fb, cb] = RING_STOPS[i + 1]; if (f <= fa && f >= fb) { const u = (fa - f) / (fa - fb || 1); return ca.map((v, j) => (v + (cb[j] - v) * u) / 255); } } return RING_STOPS[f > 1 ? 0 : 3][1].map(v => v / 255); }
+const ringEase = k => (k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+let ringGeo = null, spillGeo = null;
+// 一圈的带子：沿路线每 1 厘米一段，宽 14 厘米；s 是路线上的位置，v 是横着的位置（−1…1）。哪一段亮、多粗、什么颜色都在着色器里按参数算
+function ringGeometry() {
+  if (ringGeo) return ringGeo;
+  const n = Math.ceil(RING.PER / .01), half = .07, pos = [], sv = [], vv = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const s = RING.PER * i / n, [x, z, tx, tz] = RING.at(s), nx = -tz, nz = tx;
+    for (const v of [-1, 1]) { pos.push(x + nx * half * v, 0, z + nz * half * v); sv.push(s); vv.push(v); }
+    if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  ringGeo = new T.BufferGeometry(); ringGeo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); ringGeo.setAttribute('s', new T.Float32BufferAttribute(sv, 1)); ringGeo.setAttribute('v', new T.Float32BufferAttribute(vv, 1)); ringGeo.setIndex(idx);
+  return ringGeo;
+}
+function makeRing(t) {
+  const mat = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    uniforms: { per: { value: RING.PER }, tail: { value: 0 }, len: { value: 0 }, color: { value: new T.Color() }, core: { value: .022 }, halo: { value: .03 }, haloA: { value: .3 }, sheen: { value: -1 }, beat: { value: 0 }, fade: { value: 1 }, edge: { value: new T.Vector2(RING.hw, RING.hd) } },
+    vertexShader: 'attribute float s; attribute float v; varying float vs; varying float vv; varying vec2 vp; void main(){ vs = s; vv = v; vp = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `precision highp float; uniform float per, tail, len, core, halo, haloA, sheen, beat, fade; uniform vec3 color; uniform vec2 edge; varying float vs; varying float vv; varying vec2 vp;
+      void main(){
+        float d = mod(vs - tail, per); if (d > len) discard;
+        float ends = smoothstep(0.0, 0.012, d) * smoothstep(0.0, 0.012, len - d);
+        float dist = abs(vv) * 0.07;
+        float c = 1.0 - smoothstep(core * 0.5 - 0.003, core * 0.5, dist);
+        float h = exp(-pow(dist / halo, 2.0)) * haloA;
+        float out1 = max(vp.x * sign(vp.x) - edge.x, vp.y * sign(vp.y) - edge.y);
+        h *= 1.0 - smoothstep(-0.004, 0.0, out1);
+        float sh = sheen >= 0.0 ? exp(-pow((d - sheen) / 0.05, 2.0)) * 0.7 : 0.0;
+        vec3 col = mix(color, vec3(1.0), clamp(c * (sh + beat * 0.5), 0.0, 1.0));
+        gl_FragColor = vec4(col, max(c * 0.95, h) * ends * fade);
+      }`,
+  });
+  const mesh = new T.Mesh(ringGeometry(), mat); mesh.position.y = TABLE_Y + .0018; mesh.renderOrder = 4; mesh.frustumCulled = false; t.group.add(mesh);
+  // 最后几秒：轮到的一方那条桌边往桌面里泛光（盖在棋盘上、棋子下面）
+  if (!spillGeo) { spillGeo = new T.PlaneGeometry(TOP_W, .36); spillGeo.rotateX(-Math.PI / 2); }
+  const smat = new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { color: { value: new T.Color() }, alpha: { value: 0 } },
+    vertexShader: 'varying float k; void main(){ k = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 color; uniform float alpha; varying float k; void main(){ gl_FragColor = vec4(color, alpha * pow(1.0 - k, 1.6)); }' });
+  const spill = new T.Mesh(spillGeo, smat); spill.position.y = BOARD_Y + .0015; spill.renderOrder = 3; spill.visible = false; t.group.add(spill);
+  // 超时：左手边那一点闪一圈红光
+  const flashRing = new T.Mesh(new T.RingGeometry(.03, .045, 40), new T.MeshBasicMaterial({ color: '#e5484d', transparent: true, depthWrite: false })); flashRing.rotation.x = -Math.PI / 2; flashRing.position.y = TABLE_Y + .003; flashRing.visible = false; t.group.add(flashRing);
+  // 最后 10 秒的数字，在左手边那一端外侧
+  const num = makeLabel(' ', 'normal'); num.visible = false; scene.add(num);
+  return { mesh, mat, spill, smat, flashRing, num, A: 0, head: 0, tail: 0, side: null, anim: null, f: 1, shown: 0, flashAt: 0, numKey: '' };
+}
+function ringTarget(t) {
+  if (!t.view || t.moveLeft == null || !t.moveSide || t.view.result) return null;
+  const lim = t.view.moveMs || NETCFG.moveMs || 30000, left = t.moveLeft - (performance.now() - t.moveAt);
+  return { side: t.moveSide, f: clamp(left / lim, 0, 1), left };
+}
+let ringT = null;
+function stepRing(now) {
+  const t = view.mode === 'table' ? view.table : myTable;
+  if (ringT && ringT !== t && ringT.ring) { const g = ringT.ring; g.mesh.visible = g.spill.visible = g.num.visible = g.flashRing.visible = false; g.side = null; }
+  ringT = t; if (!t || !t.group) return;
+  const g = t.ring || (t.ring = makeRing(t)), tg = ringTarget(t);
+  // 超时那一下：光收到左手边那一点，那一点闪一圈红光，这一方的桌边闪一下红
+  if (g.side && tg && tg.side === g.side && tg.f <= 0 && !g.flashAt) { g.flashAt = now; g.flashSide = g.side; if (t === myTable && g.side === mySide) SND.timeout(); }
+  // 自己的事出声：轮到你、最后 5 秒每秒滴答
+  const mine = t === myTable && myTurn(); if (mine && !g.mine) SND.turn(); g.mine = mine;
+  if (mine && tg) { const sec = Math.ceil(tg.left / 1000); if (sec <= 5 && sec >= 1 && sec !== g.tickSec) { g.tickSec = sec; SND.tick(); } } else g.tickSec = 0;
+  if (!tg) { g.fade = Math.max(0, (g.fade == null ? 1 : g.fade) - .06); }
+  else {
+    g.fade = Math.min(1, (g.fade == null ? 0 : g.fade) + .1);
+    const anchorOf = sd => (sd === 'r' ? 0 : RING.HALF);
+    if (g.side == null) { g.A = anchorOf(tg.side); while (g.A < g.head) g.A += RING.PER; g.head = g.tail = g.A; g.anim = { start: now, dur: 650, h0: g.A, t0: g.A, c0: ringColor(1) }; g.side = tg.side; g.flashAt = 0; }
+    else if (tg.side !== g.side) { g.anim = { start: now, dur: 950, h0: g.head, t0: g.tail, c0: ringColor(g.f) }; g.A += RING.HALF; g.side = tg.side; g.flashAt = 0; }
+    else if (tg.f > g.f + .05) { g.anim = { start: now, dur: 500, h0: g.head, t0: g.tail, c0: ringColor(g.f) }; g.flashAt = 0; }
+    g.f = tg.f;
+    const want = g.A - RING.EW * tg.f;
+    if (g.anim) {
+      const k = Math.min(1, (now - g.anim.start) / g.anim.dur), kh = ringEase(k), kt = ringEase(Math.max(0, (k - .14) / .86));
+      g.head = g.anim.h0 + (g.A - g.anim.h0) * kh; g.tail = Math.min(g.head, g.anim.t0 + (want - g.anim.t0) * kt);
+      if (k >= 1) g.anim = null;
+    } else { g.head = g.A; g.tail = want; }
+  }
+  const len = g.head - g.tail, hurry = tg && !g.anim && tg.left <= 5000 && tg.left > 0;
+  const hk = hurry ? (5000 - tg.left) / 5000 : 0, beat = hurry ? Math.exp(-((performance.now() - t.moveAt + (t.moveLeft % 1000)) % 1000) / 1000 * 4.5) : 0;
+  const col = tg ? ringColor(tg.f) : ringColor(0), cc = g.anim ? g.anim.c0.map((v, i) => v + (col[i] - v) * ringEase(Math.min(1, (now - g.anim.start) / g.anim.dur))) : col;
+  const u = g.mat.uniforms; g.mesh.visible = g.fade > .01 && len > .002;
+  u.tail.value = g.tail; u.len.value = len; u.color.value.setRGB(cc[0], cc[1], cc[2]); u.fade.value = g.fade;
+  u.core.value = .03 + .014 * hk + .012 * beat; u.halo.value = .04 + .03 * hk + .03 * beat; u.haloA.value = .28 + .2 * hk + .35 * beat; u.beat.value = beat;
+  u.sheen.value = reduceMotion ? -1 : ((now / 1500) % 1) * (len + .3) - .15;
+  // 桌边泛光：最后 5 秒越来越浓、每秒跳一下；超时闪一下红
+  const fk = g.flashAt ? (now - g.flashAt) / 900 : 1, fs = g.flashSide || g.side;
+  let sa = hurry ? .07 + .1 * hk + .24 * beat * (.45 + .55 * hk) : 0, scol = cc;
+  if (fk < 1) { sa = Math.max(sa, .42 * (1 - fk)); scol = [229 / 255, 72 / 255, 77 / 255]; }
+  g.spill.visible = sa > .004 && !!fs;
+  if (g.spill.visible) { g.smat.uniforms.alpha.value = sa; g.smat.uniforms.color.value.setRGB(scol[0], scol[1], scol[2]); g.spill.position.z = fs === 'r' ? RING.hd - .18 : -RING.hd + .18; g.spill.rotation.y = fs === 'r' ? 0 : Math.PI; }
+  // 闪的那一圈
+  const rk = g.flashAt ? (now - g.flashAt) / 700 : 1; g.flashRing.visible = rk < 1;
+  if (g.flashRing.visible) { const [x, z] = RING.at(fs === 'r' ? 0 : RING.HALF); g.flashRing.position.x = x; g.flashRing.position.z = z; g.flashRing.scale.setScalar(1 + 5 * ringEase(rk)); g.flashRing.material.opacity = .85 * (1 - rk); }
+  // 数字：最后 10 秒，左手边那一端外侧；最后 5 秒变大、每秒弹一下
+  const secs = tg ? Math.ceil(tg.left / 1000) : 0, showNum = tg && !g.anim && secs <= 10 && secs >= 1 && g.fade > .5;
+  g.num.visible = !!showNum;
+  if (showNum) {
+    const key = `${secs}|${hurry ? 1 : 0}`; if (key !== g.numKey) { g.numKey = key; setLabel(g.num, String(secs), hurry ? '#e5484d' : 'normal'); }
+    const [x, z] = RING.at(g.side === 'r' ? 0 : RING.HALF), out = g.side === 'r' ? 1 : -1;
+    g.num.position.copy(tw(t, x - out * .07, TABLE_Y + .1, z + out * .09)); fitLabel(g.num, g.num.material.map);
+    const k = (hurry ? 1.5 : 1) * (1 + .32 * beat); g.num.scale.multiplyScalar(k);
+  }
+}
+
 // ---------- loop ----------
 // ---------- loop ----------
 let last = performance.now();
@@ -2311,7 +2609,7 @@ function frame(now) {
   for (const t of tables) { t.stoolR.visible = !(t === vt && nearSide === 'r'); t.stoolB.visible = !t.blackIsBot && !(t === vt && nearSide === 'b'); }
   bots.forEach(b => animBot(b, dt, time));
   me.userData.ring.material.opacity = .55 + Math.sin(time * 3) * .3;
-  stepLockRing(time); stepHoverRing(dt); stepTurn(); stepBubbles(); stepNames(); stepSays(now); stepPlate(); stepMarks(now, dt); stepOrbits(dt, time);
+  stepLockRing(time); stepHoverRing(dt); stepTurn(); stepBubbles(); stepNames(); stepSays(now); stepPlate(); stepMarks(now, dt); stepRing(now); stepCheck(now); stepGuide(now);
   syncStack(now);
   if (now - hudAt > 250) { hudAt = now; hudTick(); }
   renderer.render(scene, camera);
@@ -2324,7 +2622,7 @@ async function loadFonts() {
   return;
   const link = $('fontsheet');
   await Promise.race([new Promise(r => { if (link.sheet) r(); else { link.addEventListener('load', r, { once: true }); link.addEventListener('error', r, { once: true }); } }), wait(2000)]);
-  const text = '空桌当前所在人观战无人点击返回入座前往失败未中奖已继续对局级你好好棋这步妙想好再走请快一点谢谢推荐承让再来一局盲盒抢座确定走回到离开这一桌台面全厅规则电脑0123456789号桌奖池楚河汉界帅仕相马车炮兵将士象卒+.…、等';
+  const text = '空桌当前所在人观战无人点击返回入座前往失败未中奖已继续对局级你好好棋这步妙想好再走请快一点谢谢建议承让再来一局盲盒抢座确定走回到离开这一桌台面全厅规则电脑0123456789号桌奖池楚河汉界帅仕相马车炮兵将士象卒+.…、等';
   try { await Promise.race([Promise.all([document.fonts.load(`900 64px "Noto Sans SC"`, text), document.fonts.load(`700 40px "Noto Sans SC"`, text)]), wait(2600)]); } catch (e) { /* 用后备字体 */ }
 }
 (async () => {
@@ -2352,13 +2650,20 @@ async function loadFonts() {
       bootMs: Math.round(performance.now() - BOOT_AT),
       zoom: lv => setZoom(lv),
       bag: () => isShown($('bagPop')),
-      orbits: () => orbits.size,
       act,
+      // 新的几样：流光、将军、引导、声音、底部卡片的字
+      ring: () => { const t = ringT, g = t && t.ring; return g && { no: t.no, side: g.side, f: +g.f.toFixed(3), len: +(g.head - g.tail).toFixed(3), visible: g.mesh.visible, spill: g.spill.visible, num: g.num.visible ? g.num.userData.key : null }; },
+      checks: () => ({ arcs: checkObjs.length, label: checkLabel && checkLabel.visible ? checkLabel.userData.key : null }),
+      setLine(line) { const t = myTable || lockT; setPieces(t, line, t.log); refreshBoard(t); },
+      guide: () => !!guide,
+      sound: () => SND.on,
+      sheet: () => ({ title: $('shTitle').textContent, st: $('shSt').innerText, acts: [...$('shActions').querySelectorAll('button')].map(b => b.innerText) }),
     });
     addEventListener('error', e => dbg(`网页出错：${e.message}（${(e.filename || '').split('/').pop()}:${e.lineno}）`));
     addEventListener('unhandledrejection', e => dbg(`网页出错：${e.reason && e.reason.message || e.reason}`));
     addEventListener('keydown', e => { if (e.key === 'F9') { const t = myTable || lockT; dbg(`调试：myTable=${myTable && myTable.no} side=${mySide} view=${!!(t && t.view)} turn=${t && t.turn} moving=${t && t.moving} expect=${t && JSON.stringify(t.expect)} legal=${t && t.legal.length} pieces=${t && t.pieces.length} myTurn=${myTurn()} mode=${view.mode} vt=${view.table && view.table.no}`); } });
   }
+  renderSnd();
   requestAnimationFrame(t => { last = t; frame(t); });
   startHb().catch(e => { console.error(e); gate('接上红包页时出错，请刷新网页重试'); });
 })();

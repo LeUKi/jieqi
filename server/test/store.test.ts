@@ -19,7 +19,7 @@ const quiet = (r: Room, no: number) => {
   return ok[Math.floor(rand() * ok.length)] ?? g.legalMoves()[0];
 };
 
-test("存了再读回来一模一样；钟从现在接着走；下完的局归档能核对", () => {
+test("存了再读回来一模一样；这一步的时间从现在接着走；下完的局归档能核对", () => {
   let now = 5_000_000;
   const store = new Store(":memory:");
   const r = new Room("hb1", devConfig({ opponent: "bot" }), engine, () => now);
@@ -59,7 +59,6 @@ test("存了再读回来一模一样；钟从现在接着走；下完的局归�
   expect(u1.boxes).toEqual(t1.boxes);
   expect(u1.bounties!.open).toEqual(t1.bounties!.open);
   expect(u1.reservedBy).toEqual(t1.reservedBy);
-  expect(u1.clocks).toEqual(t1.clocks);
   expect(now - u1.turnStart).toBe(5_000);
   expect(r2.paid).toBe(r.paid);
   expect(r2.players.get("b")!.got).toBe(22);
@@ -80,22 +79,29 @@ test("存了再读回来一模一样；钟从现在接着走；下完的局归�
   expect(store.openRooms()).toEqual(["hb1"]);
 });
 
-test("中途正在抢座的局：恢复时这局结束、归档", () => {
+test("对局中空出座位：重启后人和人下的接着等人坐下；只剩电脑的这局结束、归档", () => {
   const store = new Store(":memory:");
-  const r = new Room("hb2", devConfig({ opponent: "bot" }), engine);
+  const r = new Room("hb2", devConfig({ opponent: "either" }), engine);
   store.create(r);
-  for (const id of ["a", "c"]) r.join(id, id.toUpperCase());
+  for (const id of ["a", "b", "c"]) r.join(id, id.toUpperCase());
   r.sit("a", 1);
-  r.watch("c", 1);
+  r.sit("b", 1);
   r.move("a", 1, quiet(r, 1));
-  r.stand("a");
-  expect(r.tables[0].grabs.length).toBe(1);
+  r.stand("b");
+  r.sit("c", 2);
+  r.callBot("c");
+  r.move("c", 2, quiet(r, 2));
+  // 2 号桌只剩电脑的情形：存档里 c 的座位空着
   store.save(r);
   const r2 = store.load("hb2", engine)!;
-  expect(r2.tables[0].game!.outcome!.reason).toBe("Aborted");
-  expect(r2.tables[0].seats).toEqual([null, null]);
-  store.save(r2);
-  expect(store.games("hb2").length).toBe(1);
+  expect(r2.tables[0].game!.outcome).toBeNull();
+  expect(r2.tableView(r2.tables[0]).vacant).toBe(BLACK);
+  r2.sit("b", 1);
+  expect((r2.tables[0].seats[BLACK] as any).id).toBe("b");
+  // 2 号桌：c 没有了（存档里删掉），只剩电脑，这局结束
+  const r3 = Room.restore("hb3", r.cfg, { paid: 0, ended: null, players: [], tables: [{ no: 2, data: r.saveTable(r.tables[1]) }] }, engine);
+  expect(r3.tables[1].game!.outcome!.reason).toBe("Aborted");
+  expect(r3.tables[1].seats).toEqual([null, null]);
 });
 
 // ---------- 服务重启 ----------

@@ -1,14 +1,14 @@
-// 一个红包一个房间：1–8 张棋桌、坐着的人、在下的棋、棋钟、电脑、记账。
-// 网页只收到公开的东西：局面（Pos.toLine）、谁坐哪、棋钟、走子记录、结果。暗子是什么只有裁判（Game）知道。
+// 一个红包一个房间：1–8 张棋桌、坐着的人、在下的棋、每步限时、电脑、记账。
+// 网页只收到公开的东西：局面（Pos.toLine）、谁坐哪、这一步还剩几秒、走子记录、结果。暗子是什么只有裁判（Game）知道。
 //
-// 做了的（设计稿第 1 节和 3.4–3.7、3.13、3.16）：
-// - 入座、和电脑下（先找真人时等 20 秒）、人和人下、走子、棋钟、认输；
+// 做了的（设计稿第 1 节和 3.4–3.7、3.13、3.16；试玩反馈 docs/jieqi-feedback-2026-11-26.md 第 2、5 条）：
+// - 入座、和电脑下（有电脑时坐下的人自己选等真人还是和电脑下）、人和人下、走子、每步限时、认输（随时可以）；
 // - 推荐着法（观战者给轮到的一方推荐，一人同时一步，再点取消）、采用（棋手走的正好是推荐的着法）、
 //   盲盒（记在采用的棋手名下，他本局获胜才开；中途离开、离开页面超过 1 分钟、最后 5 步未推荐的作废）；
 // - 悬赏（每局 3 条，先完成的一方获得，电脑完成的作废，补齐）；
-// - 抢座（下完让座、中途离座、连续超时移出时，桌边的观战者抢；反应不到 0.25 秒的不算，按网络延迟补齐）、
-//   接手（中途抢到的接着下这一局，赢了算自己的）；无人抢座时：人和人下的超时由电脑接着下，其余本局结束；
-// - 挂机：超时一次电脑代走，连续两次移出座位；人和人下时被移出满 3 次，10 分钟内不能入座；
+// - 抢座（下完让座时桌边的观战者抢；反应不到 0.25 秒的不算，按网络延迟补齐）；
+// - 超时就是离座；对局中空出座位（超时或离座）：另一边还有人就暂停，空座位一直开着，桌边的人谁先坐谁接着下
+//   （刚离开的人也能坐回去），剩下的人也可以叫电脑接着下；另一边没有人了，本局结束，不计胜负；
 // - 表情和快捷消息（每 3 秒一条，同一条 10 秒内最多 3 次）；
 // - 胜负和定价记账、领取（owed 里是要签新凭证的人，服务去签）、截止前不开新局、截止时没下完的不算。
 //
@@ -23,29 +23,20 @@ import { EnginePool } from "./engine";
 import { type PayConfig, type PlayerMoney, quote, reserveFor, unitOf } from "./pricing";
 import { BLACK, C, Game, homeKind, isDark, K, kindOf, type Move, type MoveInfo, N, notate, ownHalf, R, RED, rankOf, sameMove, sideOf } from "./rules";
 
-export type Opponent = "bot" | "human-first" | "human";
-export interface Clock {
-  /** 每方的总时间、每步加的、一步最多（毫秒）；总时间用完以后每步 10 秒 */
-  base: number;
-  inc: number;
-  cap: number;
-}
-export const CLOCKS: Record<string, Clock> = {
-  fast: { base: 180_000, inc: 3_000, cap: 40_000 },
-  standard: { base: 300_000, inc: 5_000, cap: 60_000 },
-  slow: { base: 600_000, inc: 10_000, cap: 90_000 },
-};
+/** 和谁下：只和电脑下、有电脑（坐下的人自己选等真人还是和电脑下）、没有电脑 */
+export type Opponent = "bot" | "either" | "human";
+/** 每步限时（判定器参数「每步限时」的三档，毫秒） */
+export const MOVE_LIMITS: Record<string, number> = { "20": 20_000, "30": 30_000, "60": 60_000 };
 export interface RoomConfig {
   tables: number;
   opponent: Opponent;
   pay: PayConfig;
   /** 电脑最强到 2 级还是 3 级 */
   top: 2 | 3;
-  clock: Clock;
+  /** 每步限时（毫秒）：每一步都一样，走完下一步重新计时 */
+  moveMs: number;
   /** 奖池（最小单位） */
   pool: number;
-  /** 先找真人时，对面空着等多久（毫秒） */
-  waitHuman: number;
   /** 观战者能推荐着法：都能、只在和电脑下的桌、不能 */
   advice?: "all" | "pve" | "none";
   /** 最小单位，比如 "0.01"；写金额用 */
@@ -60,8 +51,15 @@ export interface RoomConfig {
   deadlineAt?: number | null;
   /** 发红包的人：能下、能看，不拿奖励、不得盲盒 */
   sender?: string | null;
-  /** 写在网页最上面的说明（比如只和真人下改成了先找真人） */
+  /** 写在网页最上面的说明 */
   notes?: string[];
+}
+
+/** 存档里的旧配置（「和谁下」三选一、棋钟、等真人的秒数）换成现在的 */
+export function upgradeConfig(c: RoomConfig & { clock?: { cap: number }; opponent: string }): RoomConfig {
+  const opponent: Opponent = c.opponent === "bot" || c.opponent === "human" ? c.opponent : "either";
+  const moveMs = c.moveMs ?? (c.clock && c.clock.cap <= 40_000 ? 30_000 : 60_000);
+  return { ...c, opponent, moveMs };
 }
 
 export interface Player extends PlayerMoney {
@@ -75,13 +73,12 @@ export interface Player extends PlayerMoney {
   claimed: boolean;
   /** 网页从什么时候起不在前台（切走、断线）；在前台是 null */
   hiddenSince: number | null;
+  /** 连接全断了是从什么时候起；连着是 null。断满 1 分钟、又没坐着，就从这一桌边上移走 */
+  offSince?: number | null;
   /** 网络往返（毫秒），服务量的；抢座时补齐 */
   rtt: number;
   /** 盲盒分到的零头（不到 1 个最小单位的先攒着） */
   frac: number;
-  /** 人和人下时连续超时被移出座位的次数；满 3 次 10 分钟内不能入座 */
-  afk: number;
-  benchUntil: number;
   /** 最近发的表情和消息 */
   emotes: { at: number; e: string }[];
 }
@@ -99,14 +96,11 @@ interface Advice {
   seq: number;
 }
 
-/** 一个空出来的座位，桌边的观战者抢 */
+/** 下完让座空出来的座位，桌边的观战者抢 */
 interface Grab {
   side: number;
   opened: number;
   until: number;
-  /** 一局中途空出来的（抢到的人接手）；不是就是下完让座 */
-  mid: boolean;
-  why: "yield" | "stand" | "timeout";
   /** 这次不参加的人（刚让座的） */
   exclude: Set<string>;
   clicks: { pid: string; reaction: number }[];
@@ -122,14 +116,10 @@ interface Table {
   /** 开局公布的洗牌承诺 SHA-256(盐 + 洗牌)，下完公开盐和洗牌 */
   commit: string;
   salt: string;
-  clocks: [number, number];
+  /** 这一步从什么时候开始算（对局中空出座位时暂停，有人坐下重新算） */
   turnStart: number;
-  /** 连续超时几次 */
-  timeouts: [number, number];
   /** 电脑正在想 */
   thinking: boolean;
-  /** 先找真人：对面空着从什么时候开始等 */
-  waitSince: number;
   /** 这一局开局时给两边预留的（最小单位），下完放回 */
   reservedBy: [number, number];
   log: string[];
@@ -167,8 +157,6 @@ export interface SavedPlayer {
   got: number;
   claimed: boolean;
   frac: number;
-  afk: number;
-  benchUntil: number;
 }
 /** 下完的一局（公开核对用：开局承诺、盐、洗牌、每一步、结果） */
 export interface ArchivedGame {
@@ -196,8 +184,6 @@ export class Room {
   tables: Table[];
   /** 已经发出的（最小单位） */
   paid = 0;
-  /** 同一对人只计一次获胜：记下已经下过计数的一局的两个人 */
-  pairs = new Set<string>();
   events: Out[] = [];
   /** 累计或领取变了、要签一张新凭证的人（服务取走去签） */
   owed = new Set<string>();
@@ -217,7 +203,7 @@ export class Room {
 
   private emptyTable(no: number): Table {
     return {
-      no, seats: [null, null], game: null, deck: null, commit: "", salt: "", clocks: [0, 0], turnStart: 0, timeouts: [0, 0], thinking: false, waitSince: 0,
+      no, seats: [null, null], game: null, deck: null, commit: "", salt: "", turnStart: 0, thinking: false,
       reservedBy: [0, 0], log: [], last: null, result: null, nextAt: 0, startedAt: 0, advice: [], adviceSeq: 0, touched: new Map(), muted: [false, false], boxes: [],
       lastAdvice: new Map(), moveEvents: [], bounties: null, grabs: [],
     };
@@ -272,19 +258,20 @@ export class Room {
   join(id: string, name: string): Player {
     let p = this.players.get(id);
     if (!p) {
-      p = { id, name, wins: 0, streak: 0, got: 0, seat: null, watching: null, claimed: false, hiddenSince: null, rtt: 0, frac: 0, afk: 0, benchUntil: 0, emotes: [] };
+      p = { id, name, wins: 0, streak: 0, got: 0, seat: null, watching: null, claimed: false, hiddenSince: null, rtt: 0, frac: 0, emotes: [] };
       this.players.set(id, p);
     }
     if (p.name !== name || !this.dirty.players.has(id)) this.markP(p);
     p.name = name;
     p.hiddenSince = null;
+    p.offSince = null;
     const c = this.cfg;
     this.send(id, {
       t: "hello",
       you: this.me(p),
       room: this.summary(),
       notes: c.notes ?? [],
-      cfg: { step: c.step ?? "0.01", unit: c.unit ?? "LDC", pay: c.pay, tables: c.tables, opponent: c.opponent, advice: c.advice ?? "all", top: c.top, clock: c.clock, closeAt: c.closeAt ?? null, deadlineAt: c.deadlineAt ?? null },
+      cfg: { step: c.step ?? "0.01", unit: c.unit ?? "LDC", pay: c.pay, tables: c.tables, opponent: c.opponent, advice: c.advice ?? "all", top: c.top, moveMs: c.moveMs, closeAt: c.closeAt ?? null, deadlineAt: c.deadlineAt ?? null },
     });
     if (p.watching) this.send(id, this.tableView(this.tables[p.watching - 1]));
     return p;
@@ -297,6 +284,12 @@ export class Room {
     const was = p.hiddenSince === null;
     p.hiddenSince = on ? null : (p.hiddenSince ?? this.now());
     if (was !== on && p.watching) this.broadcastTable(this.tables[p.watching - 1]);
+  }
+
+  /** 这个人的连接全断了（false）；连回来走 join */
+  offline(pid: string) {
+    const p = this.players.get(pid);
+    if (p) p.offSince ??= this.now();
   }
 
   setRtt(pid: string, ms: number) {
@@ -366,8 +359,7 @@ export class Room {
   tableView(t: Table) {
     const g = t.game;
     const now = this.now();
-    const clocks = t.clocks.slice() as [number, number];
-    if (g && !g.outcome && t.seats[g.pos.stm]) clocks[g.pos.stm] = Math.max(0, clocks[g.pos.stm] - (now - t.turnStart));
+    const vacant = this.vacantSide(t);
     const unit = unitOf(this.cfg.pay);
     const bounty = (b: { key: string; text: string; tier: number }) => ({ ...b, value: Math.floor(TIER_PTS[b.tier] * unit) });
     const quotes = [0, 1].map((side) => {
@@ -383,15 +375,15 @@ export class Room {
       seats: t.seats.map((s) => this.seatView(t, s)),
       pos: g?.pos.toLine() ?? null,
       turn: g ? g.pos.stm : null,
-      clocks,
-      moveLimit: g ? this.moveLimit(t, g.pos.stm) : null,
-      /** 这一步还剩多少毫秒（网页倒数用） */
-      moveLeft: g && !g.outcome && t.seats[g.pos.stm] ? Math.max(0, t.turnStart + this.moveLimit(t, g.pos.stm) - now) : null,
+      moveMs: this.cfg.moveMs,
+      /** 这一步还剩多少毫秒（网页倒数用）；空出座位暂停时是 null */
+      moveLeft: g && !g.outcome && vacant === null ? Math.max(0, t.turnStart + this.cfg.moveMs - now) : null,
+      /** 对局中空出来的座位（0 红 1 黑）：这局暂停，桌边的人可以坐下接着下 */
+      vacant,
       log: t.log,
       last: t.last,
       commit: t.commit,
       quotes,
-      waiting: t.seats.some((s) => !s) && t.seats.some((s) => s) && !g ? Math.max(0, t.waitSince + this.cfg.waitHuman - now) : null,
       result: t.result,
       advice: [...t.advice]
         .sort((a, b) => b.owners.length - a.owners.length || a.seq - b.seq)
@@ -400,7 +392,7 @@ export class Room {
       muted: t.muted,
       bounties: t.bounties ? { open: t.bounties.open.filter(Boolean).map((b) => bounty(b!)), won: t.bounties.won.map((l) => l.map(bounty)) } : null,
       crowd: this.crowd(t).map((p) => ({ id: p.id, name: p.name, boxes: boxCount.get(p.id) ?? 0, away: p.hiddenSince !== null })),
-      grabs: t.grabs.map((gr) => ({ side: gr.side, left: Math.max(0, gr.until - now), mid: gr.mid })),
+      grabs: t.grabs.map((gr) => ({ side: gr.side, left: Math.max(0, gr.until - now) })),
     };
   }
 
@@ -431,16 +423,16 @@ export class Room {
     this.send(pid, { t: "you", you: this.me(p) });
   }
 
-  /** 入座：空桌坐红方；对面空着、在等人的桌子坐黑方 */
+  /** 入座：空桌坐红方；对面空着、在等人的桌子坐黑方；对局中空出来的座位坐下就接着下 */
   sit(pid: string, no: number) {
     const p = this.players.get(pid);
     const t = this.tables[no - 1];
     if (!p || !t) return this.err(pid, "没有这张桌子");
-    const closed = this.closedWhy();
+    const vacant = this.vacantSide(t);
+    const closed = vacant === null ? this.closedWhy() : null;
     if (closed) return this.err(pid, closed);
     if (p.seat) return this.err(pid, `你正在 ${p.seat.table} 号桌对局，前往其他桌前请先离座`);
-    const bench = this.benchWhy(p);
-    if (bench) return this.err(pid, bench);
+    if (vacant !== null) return this.takeOver(t, vacant, p);
     if (t.game && !t.game.outcome) return this.err(pid, "这一桌正在对局");
     if (t.grabs.length) return this.err(pid, "这一桌的座位正在抢座");
     let side: number;
@@ -451,8 +443,46 @@ export class Room {
     if (p.watching && p.watching !== no) this.watch(pid, no);
     this.seatHuman(t, side, p);
     if (this.cfg.opponent === "bot" && !t.seats[BLACK]) t.seats[BLACK] = { kind: "bot", tier: this.tierFor(p) };
-    else if (!t.seats[BLACK]) t.waitSince = this.now();
     this.maybeStart(t);
+    this.broadcastTable(t);
+  }
+
+  /** 对局中空出来的座位（0 红 1 黑）；没有是 null。空着时这局暂停 */
+  private vacantSide(t: Table): number | null {
+    const g = t.game;
+    if (!g || g.outcome) return null;
+    if (!t.seats[RED] && t.seats[BLACK]) return RED;
+    if (!t.seats[BLACK] && t.seats[RED]) return BLACK;
+    return null;
+  }
+
+  /** 坐到对局中空出来的座位，接着下：这一方吃过的子、做到的悬赏都接着算，预留按坐下的人重算，这一步重新计时 */
+  private takeOver(t: Table, side: number, p: Player) {
+    if (!this.full(p) && this.reserveOf(p) > this.available) return this.err(p.id, "奖池余额不足，无法开始新的一局");
+    if (p.watching !== t.no) this.watch(p.id, t.no);
+    this.seatHuman(t, side, p);
+    t.reservedBy[side] = this.reserveOf(p);
+    t.turnStart = this.now();
+    this.feed(`@${t.no}`, t.no, `${t.no} 号桌：${p.name} 坐到${SIDE_NAME[side]}接着下`, { kind: "took", who: p.id, side });
+    this.broadcastTable(t);
+  }
+
+  /** 坐着等对手的人叫电脑：开局前就和电脑下；对局中对方离开了，电脑坐过去接着下。没有电脑的红包不行 */
+  callBot(pid: string) {
+    const p = this.players.get(pid);
+    if (!p?.seat) return;
+    const t = this.tables[p.seat.table - 1];
+    const side = p.seat.side ^ 1;
+    if (this.cfg.opponent === "human") return this.err(pid, "这个红包只和真人下");
+    if (t.seats[side]) return this.err(pid, "对面已经有人了");
+    if (t.grabs.length) return this.err(pid, "这一桌的座位正在抢座");
+    const vacant = this.vacantSide(t) === side;
+    if (!vacant && this.closedWhy()) return this.err(pid, this.closedWhy()!);
+    t.seats[side] = { kind: "bot", tier: this.tierFor(p) };
+    if (vacant) {
+      t.turnStart = this.now();
+      this.feed(`@${t.no}`, t.no, `${t.no} 号桌：电脑坐到${SIDE_NAME[side]}接着下`, { kind: "took", side });
+    } else this.maybeStart(t);
     this.broadcastTable(t);
   }
 
@@ -465,11 +495,6 @@ export class Room {
     this.withdraw(t, p.id);
     this.dropBoxes(t, (b) => b.owner === p.id);
     this.send(p.id, { t: "you", you: this.me(p) });
-  }
-
-  private benchWhy(p: Player): string | null {
-    const left = p.benchUntil - this.now();
-    return left > 0 ? `连续超时被移出座位已满 3 次，${Math.ceil(left / 60_000)} 分钟后可再入座` : null;
   }
 
   /** 现在不开新局的原因；能开是 null */
@@ -493,10 +518,8 @@ export class Room {
     t.game = new Game(t.deck);
     t.salt = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
     t.commit = sha256hex(t.salt + Game.deckLine(t.deck));
-    t.clocks = [this.cfg.clock.base, this.cfg.clock.base];
     t.turnStart = this.now();
     t.startedAt = t.turnStart;
-    t.timeouts = [0, 0];
     t.log = [];
     t.last = null;
     t.result = null;
@@ -526,8 +549,8 @@ export class Room {
     const side = g.pos.stm;
     const s = t.seats[side];
     if (!s || s.kind !== "human" || s.id !== pid) return this.err(pid, "现在不是你走");
+    if (this.vacantSide(t) !== null) return this.err(pid, "对方座位空着，等人坐下再走");
     if (!g.legalMoves().some((x) => sameMove(x, m))) return this.err(pid, "该棋子不能走到这里");
-    t.timeouts[side] = 0;
     this.apply(t, m, true);
   }
 
@@ -542,19 +565,13 @@ export class Room {
     this.send(`@${t.no}`, { t: "hand", no: t.no, side: g.pos.stm, from });
   }
 
-  /** 认输：和电脑下随时可以；人和人下，双方各走满 10 步以后才可以 */
+  /** 认输：随时可以 */
   resign(pid: string) {
     const p = this.players.get(pid);
     if (!p?.seat) return;
     const t = this.tables[p.seat.table - 1];
     const g = t.game;
     if (!g || g.outcome) return this.err(pid, "这一桌没有在对局");
-    if (t.seats.every((s) => s?.kind === "human")) {
-      const n = [0, 0];
-      for (const mi of g.moves) n[mi.side]++;
-      const short = Math.max(10 - n[0], 10 - n[1]);
-      if (short > 0) return this.err(pid, `双方各走满 10 步后才可认输，还差 ${short} 步`);
-    }
     g.finish(p.seat.side, "Resign");
     this.finish(t);
     this.broadcastTable(t);
@@ -564,8 +581,6 @@ export class Room {
     const g = t.game!;
     const side = g.pos.stm;
     const now = this.now();
-    const used = now - t.turnStart;
-    t.clocks[side] = Math.max(0, t.clocks[side] - used) + (t.clocks[side] - used > 0 ? this.cfg.clock.inc : 0);
     const before = g.pos.cells[m.from];
     const as = isDark(before) ? homeKind(m.from) : kindOf(before);
     const ply = g.moves.length;
@@ -604,12 +619,6 @@ export class Room {
     this.broadcastTable(t);
   }
 
-  /** 一步最多多久：棋钟还有时间时是 min(一步上限, 剩下的)；用完以后每步 10 秒 */
-  private moveLimit(t: Table, side: number) {
-    const left = t.clocks[side];
-    return left > 0 ? Math.min(this.cfg.clock.cap, left) : 10_000;
-  }
-
   /** 这一局这一方吃掉对方的车马炮个数 */
   private bigCaptures(g: Game, side: number) {
     return g.moves.filter((mi) => mi.side === side && mi.captured && mi.captured[0] !== side && [N, R, C].includes(mi.captured[1])).length;
@@ -621,13 +630,13 @@ export class Room {
   private adviceBlock(t: Table, side: number): string | null {
     const g = t.game;
     if (!g || g.outcome) return "这一桌没有在对局";
-    if (this.cfg.advice === "none") return "本红包未开启观战推荐";
+    if (this.cfg.advice === "none") return "本红包未开启观战建议";
     const hasBot = t.seats.some((s) => s?.kind === "bot");
-    if (this.cfg.advice === "pve" && !hasBot) return "本红包只在与电脑对弈的棋桌开启观战推荐";
+    if (this.cfg.advice === "pve" && !hasBot) return "本红包只在与电脑对弈的棋桌开启观战建议";
     const s = t.seats[side];
-    if (!s) return "座位空缺，入座后可推荐着法";
-    if (s.kind === "bot") return t.thinking ? "电脑正在走棋，请稍候" : "不能为电脑推荐着法";
-    if (t.muted[side]) return "该棋手已关闭观战推荐";
+    if (!s) return "座位空着，有人坐下后才能提建议";
+    if (s.kind === "bot") return t.thinking ? "电脑正在走棋，请稍候" : "不能给电脑提建议";
+    if (t.muted[side]) return "该棋手已关闭观战建议";
     return null;
   }
 
@@ -637,7 +646,7 @@ export class Room {
     const t = this.tables[no - 1];
     const g = t?.game;
     if (!p || !t) return this.err(pid, "没有这张桌子", "advice");
-    if (p.seat) return this.err(pid, "对局中不能推荐着法", "advice");
+    if (p.seat) return this.err(pid, "对局中不能提建议", "advice");
     if (p.watching !== no) return this.err(pid, `请先前往 ${no} 号桌`, "advice");
     const side = g?.pos.stm ?? RED;
     const block = this.adviceBlock(t, side);
@@ -645,7 +654,7 @@ export class Room {
     // 扣着的子格子里记的颜色就是谁来走它
     const cell = g!.pos.cells[m.from];
     const mover = cell ? sideOf(cell) : -1;
-    if (mover !== side) return this.err(pid, `现在轮到${SIDE_NAME[side]}，只能推荐${SIDE_NAME[side]}的着法`, "advice");
+    if (mover !== side) return this.err(pid, `现在轮到${SIDE_NAME[side]}，只能给${SIDE_NAME[side]}提建议`, "advice");
     if (!g!.legalMoves().some((x) => sameMove(x, m))) return this.err(pid, "该棋子不能走到这里", "advice");
     const same = t.advice.find((a) => a.from === m.from && a.to === m.to);
     if (same?.owners.includes(pid)) {
@@ -703,13 +712,13 @@ export class Room {
     const name = this.players.get(adopter)!.name;
     const first = this.players.get(a.owners[0])?.name ?? "";
     const n = a.owners.length;
-    // 名字后面空一格，「等 3 人」后面不空：「温酒 采用了 momo 推荐的着法」「采用了 momo 等 3 人推荐的着法」
+    // 名字后面空一格，「等 3 人」后面不空：「温酒 采用了 momo 的建议」「采用了 momo 等 3 人的建议」
     const who = n > 1 ? `${first} 等 ${n} 人` : `${first} `;
     const text =
-      boxed.length === 0 ? `${name} 采用了 ${who}推荐的着法` : boxed.length === 1 && n === 1 ? `${name} 采用了 ${who}推荐的着法，${first} 获得 1 个盲盒` : `${name} 采用了 ${who}推荐的着法，${boxed.length} 人各获得 1 个盲盒`;
+      boxed.length === 0 ? `${name} 采用了 ${who}的建议` : boxed.length === 1 && n === 1 ? `${name} 采用了 ${who}的建议，${first} 获得 1 个盲盒` : `${name} 采用了 ${who}的建议，${boxed.length} 人各获得 1 个盲盒`;
     this.feed(`@${t.no}`, t.no, text, { kind: "adopt", adopter, side, owners: a.owners, boxed });
     for (const o of boxed) {
-      this.send(o, { t: "event", no: t.no, kind: "box", text: `${name} 采用了你推荐的着法，你获得 1 个盲盒，${SIDE_NAME[side]}获胜后开启` });
+      this.send(o, { t: "event", no: t.no, kind: "box", text: `${name} 采用了你的建议，你获得 1 个盲盒，${SIDE_NAME[side]}获胜后开启` });
       this.send(o, { t: "you", you: this.me(this.players.get(o)!) });
     }
   }
@@ -773,7 +782,7 @@ export class Room {
     for (const o of empty) this.send(o, { t: "box", no: t.no, got: 0, n: all.filter((b) => b.owner === o).length });
     if (empty.length) parts.push(`${names(empty)} 未中奖`);
     if (gone.length) parts.push(`${names(gone)} 中途离开，盲盒作废`);
-    if (idle.length) parts.push(`${names(idle)} 最后 5 步未推荐，盲盒作废`);
+    if (idle.length) parts.push(`${names(idle)} 最后 5 步没有提建议，盲盒作废`);
     this.feed(`@${t.no}`, t.no, `${t.no} 号桌开启盲盒：${parts.join("；")}`, { kind: "boxes", pot: opened.pot, weight: live.reduce((a, i) => a + boxWeight(all[i]), 0) });
     refresh();
   }
@@ -786,7 +795,7 @@ export class Room {
     let pay = 0;
     let payTo: string | null = null;
     const humans = t.seats.map((s) => (s?.kind === "human" ? this.players.get(s.id)! : null));
-    const counted = o.reason !== "Aborted" && this.counts(t);
+    const counted = o.reason !== "Aborted";
     let winner: Player | null = null;
     if (o.winner !== null) {
       const w = humans[o.winner];
@@ -807,7 +816,6 @@ export class Room {
         }
         w.streak += 1;
         this.markP(w);
-        if (humans[0] && humans[1]) this.pairs.add(pairKey(humans[0].id, humans[1].id));
         const extra = q.add > 0 && pay > 0 ? `（含加成 ${this.fmt(Math.min(q.add, pay))}）` : "";
         this.feed("all", t.no, pay > 0 ? `${t.no} 号桌：${w.name} 获胜，获得 ${this.fmt(pay)}${extra}` : `${t.no} 号桌：${w.name} 获胜，已达个人上限，本局不发放`, { kind: "win", who: w.id, pay });
       }
@@ -837,29 +845,17 @@ export class Room {
     for (const h of humans) if (h) this.send(h.id, { t: "you", you: this.me(h) });
   }
 
-  /** 这一局算不算：人和人下时双方各走满 10 步、两人之前没下过计数的一局 */
-  private counts(t: Table) {
-    const g = t.game!;
-    const [a, b] = t.seats;
-    if (a?.kind === "human" && b?.kind === "human") {
-      if (this.pairs.has(pairKey(a.id, b.id))) return false;
-      const n = [0, 0];
-      for (const mi of g.moves) n[mi.side]++;
-      return n[0] >= 10 && n[1] >= 10;
-    }
-    return true;
-  }
 
   // ---------- 离座、抢座、接手 ----------
 
-  /** 离座：对局中离座这局不计胜负；桌边有人就抢座接手，没人这局结束 */
+  /** 离座：对局中离座，另一边还有人就暂停等人接着下（自己也能坐回去）；另一边没人了这局结束 */
   stand(pid: string) {
     const p = this.players.get(pid);
     if (!p?.seat) return;
     this.leaveSeat(this.tables[p.seat.table - 1], p, "stand");
   }
 
-  /** 棋手离开座位（自己离座、连续超时被移出） */
+  /** 棋手离开座位（自己离座、超时） */
   private leaveSeat(t: Table, p: Player, why: "stand" | "timeout") {
     const side = p.seat!.side;
     const g = t.game;
@@ -877,11 +873,22 @@ export class Room {
     }
     p.streak = 0;
     this.markP(p);
-    this.send(p.id, { t: "event", no: t.no, kind: "left", text: "对局未结束即离座，本局不计胜负，连胜中断" });
     // 他采用产生的盲盒作废
     this.dropBoxes(t, (b) => b.adopter === p.id, `${p.name} 已离座，其采用产生的盲盒作废`);
     t.advice = g!.pos.stm === side ? [] : t.advice;
-    if (!this.openGrab(t, side, true, why, new Set([p.id]))) this.noGrab(t, side, why);
+    const gone = why === "timeout" ? "超时，已离开座位" : "离开了座位";
+    const you = why === "timeout" ? "你超时了，已离开座位" : "你离开了座位";
+    if (t.seats[side ^ 1]?.kind === "human") {
+      // 另一边还有人：这局暂停，空座位一直开着，谁坐下谁接着下；剩下的人也可以叫电脑
+      this.send(p.id, { t: "event", no: t.no, kind: "left", text: `${you}，连胜中断。座位还空着时可以坐回去接着下` });
+      this.feed(`@${t.no}`, t.no, `${t.no} 号桌：${p.name} ${gone}`, { kind: "vacant", who: p.id, side });
+    } else {
+      this.send(p.id, { t: "event", no: t.no, kind: "left", text: `${you}，本局结束，不计胜负` });
+      g!.finish(null, "Aborted");
+      this.finish(t);
+      if (t.seats.every((s) => !s || s.kind === "bot")) t.seats = [null, null];
+      this.feed(`@${t.no}`, t.no, `${t.no} 号桌：${p.name} ${gone}，本局结束，不计胜负`);
+    }
     this.broadcastTable(t);
   }
 
@@ -893,23 +900,19 @@ export class Room {
     if (p.hiddenSince !== null) return "页面不在前台，不能抢座";
     if (p.claimed) return "已经领取，不能抢座";
     if (this.full(p)) return "已达个人上限，不能抢座";
-    const bench = this.benchWhy(p);
-    if (bench) return bench;
-    const other = t.seats[side ^ 1];
-    if (other?.kind === "human" && this.pairs.has(pairKey(other.id, p.id))) return "你和该棋手已下过计数的一局，不能抢这个座位";
     if (this.reserveOf(p) > this.available) return "奖池余额不足，无法开始新的一局";
     return null;
   }
 
   /** 开一次抢座；桌边没有能抢的人就不开，回 false */
-  private openGrab(t: Table, side: number, mid: boolean, why: Grab["why"], exclude: Set<string>): boolean {
-    if (!mid && this.closedWhy()) return false;
+  private openGrab(t: Table, side: number, exclude: Set<string>): boolean {
+    if (this.closedWhy()) return false;
     const can = this.crowd(t).filter((p) => !this.grabBlock(t, side, p, exclude));
     if (!can.length) return false;
     const now = this.now();
-    const gr: Grab = { side, opened: now, until: now + GRAB_MS, mid, why, exclude, clicks: [], decideAt: null };
+    const gr: Grab = { side, opened: now, until: now + GRAB_MS, exclude, clicks: [], decideAt: null };
     t.grabs.push(gr);
-    for (const p of can) this.send(p.id, { t: "grab", no: t.no, side, ms: GRAB_MS, mid });
+    for (const p of can) this.send(p.id, { t: "grab", no: t.no, side, ms: GRAB_MS });
     return true;
   }
 
@@ -937,8 +940,7 @@ export class Room {
       .sort((a, b) => a.reaction - b.reaction);
     const win = valid[0];
     if (!win) {
-      if (gr.mid) this.noGrab(t, gr.side, gr.why);
-      else this.afterYield(t);
+      this.afterYield(t);
       this.broadcastTable(t);
       return;
     }
@@ -948,34 +950,11 @@ export class Room {
     this.feed("all", t.no, `${t.no} 号桌：${p.name} 抢到${SIDE_NAME[gr.side]}座位（${secs} 秒）`, { kind: "grab", who: p.id, side: gr.side });
     this.send(p.id, { t: "event", no: t.no, kind: "seated", text: "已入座" });
     for (const c of gr.clicks) if (c.pid !== p.id) this.send(c.pid, { t: "event", no: t.no, kind: "grab-lost", text: `${p.name} 用时 ${secs} 秒，你用时 ${(c.reaction / 1000).toFixed(2)} 秒，未抢到座位` });
-    const g = t.game;
-    if (gr.mid && g && !g.outcome) {
-      // 接手：接着下这一局，这一方吃过的子、做到的悬赏都接着算；预留按接手的人重算
-      t.reservedBy[gr.side] = this.reserveOf(p);
-      t.timeouts[gr.side] = 0;
-      if (g.pos.stm === gr.side) t.turnStart = this.now();
-      for (const ex of gr.exclude) this.send(ex, { t: "event", no: t.no, kind: "replaced", text: `${p.name} 接替你的座位继续对局` });
-    } else this.afterYield(t);
+    this.afterYield(t);
     this.broadcastTable(t);
   }
 
-  /** 一局中途没人抢：人和人下的超时由电脑接着下；其余本局结束 */
-  private noGrab(t: Table, side: number, why: Grab["why"]) {
-    const g = t.game!;
-    const other = t.seats[side ^ 1];
-    if (why === "timeout" && other?.kind === "human") {
-      t.seats[side] = { kind: "bot", tier: this.tierFor(this.players.get(other.id)!) };
-      if (g.pos.stm === side) t.turnStart = this.now();
-      this.feed(`@${t.no}`, t.no, "无人抢座，由电脑继续对局", { kind: "bot-takeover", side });
-      return;
-    }
-    g.finish(null, "Aborted");
-    this.finish(t);
-    if (t.seats.every((s) => !s || s.kind === "bot")) t.seats = [null, null];
-    this.feed(`@${t.no}`, t.no, `${t.no} 号桌：无人抢座，本局结束，不计胜负`);
-  }
-
-  /** 让座的抢座结束以后：两边都有人就开局；只剩一个人按「和谁下」等人或配电脑；只剩电脑就散了 */
+  /** 让座的抢座结束以后：两边都有人就开局；只剩一个人：只和电脑下的配电脑，其余等人（有电脑时他自己可以叫）；只剩电脑就散了 */
   private afterYield(t: Table) {
     if (t.grabs.length) return;
     if (t.game?.outcome) t.game = null;
@@ -998,7 +977,6 @@ export class Room {
         p.seat = { table: t.no, side: RED };
         this.send(p.id, { t: "you", you: this.me(p) });
       }
-      t.waitSince = this.now();
       return;
     }
     this.maybeStart(t);
@@ -1059,7 +1037,7 @@ export class Room {
     const archive = this.archive;
     this.archive = [];
     return {
-      room: { paid: this.paid, pairs: [...this.pairs], ended: this.ended },
+      room: { paid: this.paid, pairs: [] as string[], ended: this.ended },
       players: [...d.players].map((id) => this.savePlayer(this.players.get(id)!)).filter(Boolean),
       tables: [...d.tables].map((no) => ({ no, data: this.saveTable(this.tables[no - 1]) })),
       archive,
@@ -1067,7 +1045,7 @@ export class Room {
   }
 
   private savePlayer(p: Player): SavedPlayer {
-    return { id: p.id, name: p.name, wins: p.wins, streak: p.streak, got: p.got, claimed: p.claimed, frac: p.frac, afk: p.afk, benchUntil: p.benchUntil };
+    return { id: p.id, name: p.name, wins: p.wins, streak: p.streak, got: p.got, claimed: p.claimed, frac: p.frac };
   }
 
   /** 一桌存成 JSON：在下的那一局存洗牌、盐、走过的步，恢复时重下一遍 */
@@ -1081,10 +1059,8 @@ export class Room {
       commit: t.commit,
       moves: g ? g.moves.map((mi) => [mi.move.from, mi.move.to]) : null,
       outcome: g?.outcome ?? null,
-      clocks: t.clocks,
       /** 轮到的一方这一步已经用了多久 */
       elapsed: g && !g.outcome ? now - t.turnStart : 0,
-      timeouts: t.timeouts,
       reservedBy: t.reservedBy,
       log: t.log,
       last: t.last,
@@ -1099,15 +1075,16 @@ export class Room {
     };
   }
 
-  /** 从存档恢复：人、桌、在下的局（重下一遍）。棋钟从现在接着走，停机的时间不算；推荐、抢座清空 */
-  static restore(id: string, cfg: RoomConfig, saved: { paid: number; pairs: string[]; ended: string | null; players: SavedPlayer[]; tables: { no: number; data: ReturnType<Room["saveTable"]> }[] }, engine: EnginePool, now: () => number = () => Date.now()): Room {
-    const r = new Room(id, cfg, engine, now);
+  /** 从存档恢复：人、桌、在下的局（重下一遍）。这一步的时间从现在接着走，停机的时间不算；推荐、抢座清空。
+   *  旧存档里的配置（三选一的「和谁下」、棋钟）换成现在的，旧的 pairs、afk 不再用 */
+  static restore(id: string, cfg: RoomConfig, saved: { paid: number; pairs?: string[]; ended: string | null; players: SavedPlayer[]; tables: { no: number; data: ReturnType<Room["saveTable"]> }[] }, engine: EnginePool, now: () => number = () => Date.now()): Room {
+    const r = new Room(id, upgradeConfig(cfg as Parameters<typeof upgradeConfig>[0]), engine, now);
     r.paid = saved.paid;
-    r.pairs = new Set(saved.pairs);
     r.ended = saved.ended;
     const at = now();
     for (const sp of saved.players) {
-      r.players.set(sp.id, { ...sp, seat: null, watching: null, hiddenSince: at, rtt: 0, emotes: [] });
+      const { id, name, wins, streak, got, claimed, frac } = sp;
+      r.players.set(sp.id, { id, name, wins, streak, got, claimed, frac, seat: null, watching: null, hiddenSince: at, offSince: at, rtt: 0, emotes: [] });
     }
     for (const { no, data: d } of saved.tables) {
       const t = r.tables[no - 1];
@@ -1116,8 +1093,6 @@ export class Room {
       t.deck = d.deck;
       t.salt = d.salt;
       t.commit = d.commit;
-      t.clocks = d.clocks;
-      t.timeouts = d.timeouts;
       t.reservedBy = d.reservedBy;
       t.log = d.log;
       t.last = d.last;
@@ -1135,7 +1110,6 @@ export class Room {
         t.game = g;
       }
       t.turnStart = at - d.elapsed;
-      t.waitSince = at;
       t.nextAt = d.waiting ? at + 3_000 : 0;
       for (const [side, s] of t.seats.entries()) {
         if (s?.kind !== "human") continue;
@@ -1147,10 +1121,10 @@ export class Room {
       }
     }
     r.dirty = { room: false, players: new Set(), tables: new Set() };
-    // 一局中途有座位空着（重启前正在抢座）：没法接着抢，这局结束
+    // 一局中途有座位空着：另一边还有人就接着等人坐下；没有人了（只剩电脑或都空着）这局结束
     for (const t of r.tables) {
       const g = t.game;
-      if (g && !g.outcome && t.seats.some((s) => !s)) {
+      if (g && !g.outcome && t.seats.some((s) => !s) && !t.seats.some((s) => s?.kind === "human")) {
         g.finish(null, "Aborted");
         r.finish(t);
         if (t.seats.every((s) => !s || s.kind === "bot")) t.seats = [null, null];
@@ -1187,6 +1161,13 @@ export class Room {
     for (const p of this.players.values()) {
       if (p.hiddenSince === null || now - p.hiddenSince < HIDDEN_VOID_MS || !p.watching) continue;
       this.dropBoxes(this.tables[p.watching - 1], (b) => b.owner === p.id, "离开页面超过 1 分钟，持有的盲盒已作废");
+      // 连接全断了满 1 分钟、又没坐着：从这一桌边上移走，观战人数跟着减（连回来网页会再说一声在看哪一桌）
+      if (p.offSince != null && now - p.offSince >= HIDDEN_VOID_MS && !p.seat) {
+        const t = this.tables[p.watching - 1];
+        p.watching = null;
+        this.withdraw(t, p.id);
+        this.broadcastTable(t);
+      }
     }
     for (const t of this.tables) {
       for (const gr of [...t.grabs]) if (now >= gr.until || (gr.decideAt !== null && now >= gr.decideAt)) this.settleGrab(t, gr);
@@ -1194,13 +1175,6 @@ export class Room {
       if (!g || g.outcome) {
         if (t.grabs.length) continue;
         if (this.closedWhy()) continue;
-        // 先找真人：等够了，电脑坐下
-        const lone = t.seats.findIndex((x) => x?.kind === "human");
-        if (lone >= 0 && !t.seats[lone ^ 1] && !g?.outcome && this.cfg.opponent === "human-first" && now - t.waitSince >= this.cfg.waitHuman) {
-          t.seats[lone ^ 1] = { kind: "bot", tier: this.tierFor(this.players.get((t.seats[lone] as { id: string }).id)!) };
-          this.maybeStart(t);
-          this.broadcastTable(t);
-        }
         // 下完一局：桌边有能抢座的观战者就让座；没有就接着下（电脑按新的胜数换档）
         if (g?.outcome && now >= t.nextAt && t.nextAt > 0) {
           t.nextAt = 0;
@@ -1218,7 +1192,7 @@ export class Room {
             this.send(p.id, { t: "you", you: this.me(p) });
             this.send(p.id, { t: "event", no: t.no, kind: "yield", text: "本局结束，座位交给观战者。座位再次空出时可抢座" });
           }
-          for (const side of freed) this.openGrab(t, side, false, "yield", yielders);
+          for (const side of freed) this.openGrab(t, side, yielders);
           if (freed.length) {
             if (!t.grabs.length) this.afterYield(t);
             this.broadcastTable(t);
@@ -1236,38 +1210,20 @@ export class Room {
           if (human && this.reserveOf(this.players.get(human.id)!) > this.available && !this.full(this.players.get(human.id)!)) {
             this.err(human.id, "奖池余额不足，无法开始新的一局");
           } else this.maybeStart(t);
-          // 对面走了（人和人下时对手离座）：剩下的人从现在起等对手
-          if (!t.game && human && t.seats.some((x) => !x)) t.waitSince = now;
           this.broadcastTable(t);
         }
         continue;
       }
+      // 对局中空出座位：暂停，等人坐下（或者剩下的人叫电脑）
+      if (this.vacantSide(t) !== null) continue;
       const side = g.pos.stm;
-      const s = t.seats[side];
-      if (!s) continue;
+      const s = t.seats[side]!;
       if (s.kind === "bot") {
         if (!t.thinking && now - t.turnStart >= 600) this.botMove(t, s.tier);
         continue;
       }
-      // 人超时：第一次电脑按 1 级代走一步；连续两次移出座位，这局不计胜负
-      if (now - t.turnStart > this.moveLimit(t, side) && !t.thinking) {
-        t.timeouts[side]++;
-        this.dirty.tables.add(t.no);
-        const p = this.players.get(s.id)!;
-        if (t.timeouts[side] >= 2) {
-          this.feed("all", t.no, `${t.no} 号桌：${p.name} 连续 2 步超时，已移出座位，本局不计胜负`, { kind: "removed", side, who: p.id });
-          // 人和人下时记次数：满 3 次 10 分钟内不能入座
-          if (t.seats[side ^ 1]?.kind === "human" && ++p.afk >= 3) {
-            p.afk = 0;
-            p.benchUntil = now + 10 * 60_000;
-          }
-          this.markP(p);
-          this.leaveSeat(t, p, "timeout");
-        } else {
-          this.feed("all", t.no, `${t.no} 号桌：${p.name} 本步超时，由电脑代走一步`, { kind: "timeout", side, who: p.id });
-          this.botMove(t, 1);
-        }
-      }
+      // 人超时：就是离开座位（和自己点离座一样）
+      if (now - t.turnStart > this.cfg.moveMs) this.leaveSeat(t, this.players.get(s.id)!, "timeout");
     }
   }
 
@@ -1288,7 +1244,6 @@ export class Room {
   }
 }
 
-const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 const KIND_NAMES = [["帅", "仕", "相", "马", "车", "炮", "兵"], ["将", "士", "象", "马", "车", "炮", "卒"]];
 const SIDE_NAMES = ["红", "黑"];

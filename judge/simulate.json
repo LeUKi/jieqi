@@ -19,12 +19,13 @@
     }
   ],
   "params": {
-    "opponent": "human-first",
+    "bot": true,
+    "botOnly": false,
     "tables": 8,
     "wins": 5,
     "bonus": 1,
     "top": "3",
-    "clock": "fast",
+    "limit": "30",
     "advice": "all"
   }
 }

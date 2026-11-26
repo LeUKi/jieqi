@@ -3,14 +3,26 @@
 // 将军，最后比结局。
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { Game, Pos } from "../src/rules";
+import { BLACK, DARK_SQUARES, Game, homeKind, isDark, Pos, RED, rankOf } from "../src/rules";
 
 const file = new URL("./games.jsonl", import.meta.url).pathname;
 
-test("开局 44 步", () => {
+test("开局 50 步：标准象棋的 44 步，加上帅吃两个暗仕、两个车各吃暗马和暗兵（暗子谁都能吃）", () => {
   const g = new Game(Game.shuffle());
-  expect(g.legalMoves().length).toBe(44);
+  expect(g.legalMoves().length).toBe(50);
   expect(g.pos.darkCount()).toBe(30);
+});
+
+test("两层 2478 步，和 Rust 版一样（暗子的身份就是开局位置上的子）", () => {
+  const g = new Game(DARK_SQUARES.map((s) => [rankOf(s) <= 4 ? RED : BLACK, homeKind(s)] as [number, number]));
+  const p = g.pos;
+  let n = 0;
+  for (const m of p.legalMoves()) {
+    const u = p.make(m, isDark(p.cells[m.from]) ? g.hiddenAt(m.from) : null);
+    n += p.legalMoves().length;
+    p.unmake(m, u);
+  }
+  expect(n).toBe(2478);
 });
 
 test.skipIf(!existsSync(file))("和 Rust 版逐步一致", () => {

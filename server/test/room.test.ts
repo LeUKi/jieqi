@@ -87,3 +87,27 @@ test("发红包的人、已经领取的人赢了不拿", () => {
   expect(p.got).toBe(22);
   expect(r.owed.size).toBe(0);
 });
+
+test("连接全断了满 1 分钟的观战者从桌边移走，连回来再看", () => {
+  let now = 1_000;
+  const r = new Room("r", devConfig({ opponent: "bot" }), noEngine, () => now);
+  r.join("w", "W");
+  r.watch("w", 1);
+  const watchers = () => (r as any).summary().tables[0].watchers;
+  expect(watchers()).toBe(1);
+  r.visible("w", false);
+  r.offline("w");
+  now += 59_000;
+  r.tick();
+  expect(watchers()).toBe(1);
+  now += 1_000;
+  r.tick();
+  expect(watchers()).toBe(0);
+  expect(r.players.get("w")!.watching).toBeNull();
+  // 连回来：join 清掉断线时间，网页再说一声看哪一桌
+  r.join("w", "W");
+  r.watch("w", 1);
+  now += 120_000;
+  r.tick();
+  expect(watchers()).toBe(1);
+});

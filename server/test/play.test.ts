@@ -1,4 +1,4 @@
-// 房间里的玩法：推荐、采用、开盲盒、让座抢座、接手、挂机、认输、表情、只发给这一桌的人
+// 房间里的玩法：推荐、采用、开盲盒、让座抢座、对局中空出座位（暂停、接着下、叫电脑）、超时、认输、表情、只发给这一桌的人
 import { beforeEach, expect, test } from "bun:test";
 import { type Out, Room, type RoomConfig } from "../src/room";
 import { BLACK, Pos, RED } from "../src/rules";
@@ -11,7 +11,7 @@ let now = 1_000_000;
 let r: Room;
 let out: Out[] = [];
 const mk = (over: Partial<RoomConfig> = {}) => {
-  r = new Room("r", devConfig({ waitHuman: 20_000, ...over }), engine, () => now);
+  r = new Room("r", devConfig(over), engine, () => now);
   out = [];
 };
 const pump = () => out.push(...r.drain());
@@ -60,10 +60,10 @@ test("推荐：只能给轮到的一方、合规的着法；同一步合成一�
   const bm = black.legalMoves()[0];
   r.advise("c", 1, bm);
   pump();
-  expect(lastErr("c")).toBe("现在轮到红方，只能推荐红方的着法");
+  expect(lastErr("c")).toBe("现在轮到红方，只能给红方提建议");
   r.advise("a", 1, m);
   pump();
-  expect(lastErr("a")).toBe("对局中不能推荐着法");
+  expect(lastErr("a")).toBe("对局中不能提建议");
   // 发给 @1 的只有这一桌的人收到
   r.join("e", "E");
   r.advise("c", 1, m);
@@ -89,8 +89,8 @@ test("采用：推荐的人各得一个盲盒；棋手的手先停到那个子�
   pump();
   expect(t1().boxes.map((b) => b.owner)).toEqual(["c"]);
   expect(t1().boxes[0].first).toBe(true);
-  expect(msgs("c", (x) => x.kind === "box").pop().text).toBe("A 采用了你推荐的着法，你获得 1 个盲盒，红方获胜后开启");
-  expect(msgs("b", (x) => x.kind === "adopt").pop().text).toBe("A 采用了 C 等 2 人推荐的着法，1 人各获得 1 个盲盒");
+  expect(msgs("c", (x) => x.kind === "box").pop().text).toBe("A 采用了你的建议，你获得 1 个盲盒，红方获胜后开启");
+  expect(msgs("b", (x) => x.kind === "adopt").pop().text).toBe("A 采用了 C 等 2 人的建议，1 人各获得 1 个盲盒");
   expect(t1().advice.length).toBe(0);
   // 观战者去了别的桌：盲盒作废
   r.watch("c", 2);
@@ -120,7 +120,7 @@ test("获胜开盲盒：最后 5 步没推荐的作废；中了的记上、要�
   pump();
   const ev = msgs("a", (x) => x.kind === "boxes").pop();
   expect(ev.text).toStartWith("1 号桌开启盲盒：");
-  expect(ev.text).toContain("D 最后 5 步未推荐，盲盒作废");
+  expect(ev.text).toContain("D 最后 5 步没有提建议，盲盒作废");
   const pay = t.result!.pay;
   expect(pay).toBeGreaterThan(0);
   const c = r.players.get("c")!;
@@ -205,7 +205,7 @@ test("没人抢：让座的人可以再入座；网络慢的人按往返补齐",
   expect((t.seats[RED] as any).id).toBe("c");
 });
 
-test("中途离座：观战者抢到就接手这一局；没人抢，人和电脑下的这局结束", () => {
+test("和电脑下中途离座：这局结束，不计胜负，桌子空出来", () => {
   mk({ opponent: "bot" });
   for (const id of ["a", "c"]) r.join(id, id.toUpperCase());
   r.sit("a", 1);
@@ -214,74 +214,115 @@ test("中途离座：观战者抢到就接手这一局；没人抢，人和电�
   const g = t.game!;
   r.stand("a");
   pump();
-  expect(t.grabs.length).toBe(1);
-  expect(t.grabs[0].mid).toBe(true);
-  now += 800;
-  r.grab("c", 1, RED);
-  tick(500);
-  expect((t.seats[RED] as any).id).toBe("c");
-  expect(t.game).toBe(g);
-  expect(t.reservedBy[RED]).toBeGreaterThan(0);
-  expect(msgs("a", (x) => x.kind === "replaced").pop().text).toBe("C 接替你的座位继续对局");
-  // a 去了别的桌，c 也走：桌边没人，这局结束
-  r.watch("a", 2);
-  r.stand("c");
+  expect(g.outcome?.reason).toBe("Aborted");
+  expect(t.seats).toEqual([null, null]);
+  expect(msgs("a", (x) => x.kind === "left").pop().text).toBe("你离开了座位，本局结束，不计胜负");
+});
+
+test("有电脑：坐下的人等真人，不会自动换电脑；叫电脑就开局。没有电脑的红包叫不来", () => {
+  mk({ opponent: "either" });
+  for (const id of ["a", "b"]) r.join(id, id.toUpperCase());
+  r.sit("a", 1);
+  tick(10 * 60_000);
+  expect(t1().seats[BLACK]).toBeNull();
+  expect(t1().game).toBeNull();
+  r.callBot("a");
+  expect(t1().seats[BLACK]?.kind).toBe("bot");
+  expect(t1().game && !t1().game!.outcome).toBe(true);
+  mk({ opponent: "human" });
+  r.join("a", "A");
+  r.sit("a", 1);
+  r.callBot("a");
   pump();
+  expect(lastErr("a")).toBe("这个红包只和真人下");
+  expect(t1().seats[BLACK]).toBeNull();
+});
+
+test("人和人下中途离座：暂停，不计时；桌边的人坐下接着下，刚离开的人也能坐回去；剩下的人可以叫电脑", () => {
+  mk({ opponent: "either", moveMs: 30_000 });
+  for (const id of ["a", "b", "c"]) r.join(id, id.toUpperCase());
+  r.sit("a", 1);
+  r.sit("b", 1);
+  r.watch("c", 1);
+  const t = t1();
+  const g = t.game!;
+  r.move("a", 1, quiet());
+  r.move("b", 1, quiet());
+  r.stand("b");
+  pump();
+  expect(t.seats[BLACK]).toBeNull();
+  expect(g.outcome).toBeNull();
+  expect(r.tableView(t).vacant).toBe(BLACK);
+  expect(r.tableView(t).moveLeft).toBeNull();
+  expect(msgs("c", (x) => x.kind === "vacant").pop().text).toBe("1 号桌：B 离开了座位");
+  expect(msgs("b", (x) => x.kind === "left").pop().text).toBe("你离开了座位，连胜中断。座位还空着时可以坐回去接着下");
+  // 暂停：轮到 a 也不能走，等多久都不会超时
+  r.move("a", 1, quiet());
+  pump();
+  expect(lastErr("a")).toBe("对方座位空着，等人坐下再走");
+  tick(5 * 60_000);
+  expect(t.seats[RED]).not.toBeNull();
+  // 刚离开的 b 坐回去，接着下，这一步重新计时
+  r.sit("b", 1);
+  expect((t.seats[BLACK] as any).id).toBe("b");
+  expect(t.game).toBe(g);
+  expect(t.turnStart).toBe(now);
+  expect(t.reservedBy[BLACK]).toBeGreaterThan(0);
+  r.move("a", 1, quiet());
+  // 轮到 b，b 又走了，c 坐下接着下
+  r.stand("b");
+  r.sit("c", 1);
+  expect((t.seats[BLACK] as any).id).toBe("c");
+  pump();
+  expect(msgs("a", (x) => x.kind === "took").pop().text).toBe("1 号桌：C 坐到黑方接着下");
+  // c 也走了，a 叫电脑接着下
+  r.stand("c");
+  r.callBot("a");
+  expect(t.seats[BLACK]?.kind).toBe("bot");
+  expect(t.game).toBe(g);
+  // 剩下的人也走了：只剩电脑，这局结束
+  r.stand("a");
   expect(g.outcome?.reason).toBe("Aborted");
   expect(t.seats).toEqual([null, null]);
 });
 
-test("人和人下连续超时：没人抢由电脑接着下；被移出满 3 次 10 分钟内不能入座", async () => {
-  mk({ opponent: "human", clock: { base: 60_000, inc: 0, cap: 2_000 } });
+test("超时就是离座：人和人下暂停等人；和电脑下这局结束", async () => {
+  mk({ opponent: "human", moveMs: 2_000 });
   for (const id of ["a", "b"]) r.join(id, id.toUpperCase());
-  for (let k = 0; k < 3; k++) {
-    r.sit("a", 1);
-    r.sit("b", 1);
-    const t = t1();
-    expect(t.game && !t.game.outcome).toBe(true);
-    // 第一次超时：电脑代走一步
-    tick(2_100);
-    await Bun.sleep(1);
-    pump();
-    expect(t.game!.moves.length).toBe(1);
-    r.move("b", 1, quiet());
-    // 第二次：移出座位，桌边没人，电脑接着下
-    tick(2_100);
-    expect(t.seats[RED]?.kind).toBe("bot");
-    expect(msgs("b", (x) => x.text === "无人抢座，由电脑继续对局").length).toBeGreaterThan(0);
-    // 收拾：a 去别的桌，b 离座，这一局结束
-    r.watch("a", 2);
-    r.stand("b");
-    tick(3_100);
-    expect(t.seats).toEqual([null, null]);
-  }
-  r.sit("a", 2);
-  pump();
-  expect(lastErr("a")).toBe("连续超时被移出座位已满 3 次，10 分钟后可再入座");
-  now += 10 * 60_000;
-  r.sit("a", 2);
-  expect(r.players.get("a")!.seat?.table).toBe(2);
+  r.sit("a", 1);
+  r.sit("b", 1);
+  const t = t1();
+  tick(2_100);
+  expect(t.seats[RED]).toBeNull();
+  expect(t.game!.outcome).toBeNull();
+  expect(msgs("b", (x) => x.kind === "vacant").pop().text).toBe("1 号桌：A 超时，已离开座位");
+  expect(msgs("a", (x) => x.kind === "left").pop().text).toBe("你超时了，已离开座位，连胜中断。座位还空着时可以坐回去接着下");
+  // 没有电脑代走，也不会再超时
+  tick(10_000);
+  expect(t.game!.moves.length).toBe(0);
+  mk({ opponent: "bot", moveMs: 2_000 });
+  r.join("a", "A");
+  r.sit("a", 1);
+  const g = t1().game!;
+  tick(2_100);
+  expect(g.outcome?.reason).toBe("Aborted");
+  expect(t1().seats).toEqual([null, null]);
 });
 
-test("认输：人和人下要双方各走满 10 步", () => {
-  // 洗牌是真随机，随便走 20 步偶尔会提前分出胜负：那就换一局再来
-  for (let attempt = 0; attempt < 10; attempt++) {
-    mk({ opponent: "human" });
-    for (const id of ["a", "b"]) r.join(id, id.toUpperCase());
+test("认输：随时可以；人和人下也计胜负，同一对人每局都算", () => {
+  mk({ opponent: "human" });
+  for (const id of ["a", "b"]) r.join(id, id.toUpperCase());
+  for (let k = 1; k <= 2; k++) {
     r.sit("a", 1);
     r.sit("b", 1);
-    r.resign("a");
-    pump();
-    expect(lastErr("a")).toBe("双方各走满 10 步后才可认输，还差 10 步");
     const t = t1();
-    for (let i = 0; i < 20 && !t.game!.outcome; i++) r.move(i % 2 ? "b" : "a", 1, quiet());
-    if (t.game!.outcome) continue;
     r.resign("a");
     expect(t.game!.outcome as unknown).toEqual({ winner: BLACK, reason: "Resign" });
-    expect(r.players.get("b")!.wins).toBe(1);
-    return;
+    expect(r.players.get("b")!.wins).toBe(k);
+    r.stand("a");
+    r.stand("b");
+    tick(3_100);
   }
-  throw new Error("10 局都提前结束了");
 });
 
 test("表情：每 3 秒一条；同一条 10 秒内最多 3 次；不认识的不发", () => {
@@ -349,7 +390,7 @@ test("棋手关掉推荐：观战者不能再推荐这一方", () => {
   r.mute("a", true);
   r.advise("c", 1, quiet());
   pump();
-  expect(lastErr("c")).toBe("该棋手已关闭观战推荐");
+  expect(lastErr("c")).toBe("该棋手已关闭观战建议");
   expect(r.tableView(t1()).adviceOpen).toBe(false);
   r.mute("a", false);
   r.advise("c", 1, quiet());

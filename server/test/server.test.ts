@@ -1,5 +1,5 @@
 // 端到端：开服务，两个网页连上来；一个坐下和电脑下（电脑马上坐下），走几步，电脑会回；
-// 另一个观战能收到同样的局面；不合规的走法被拒；超时由电脑代走；离座以后桌子空出来。
+// 另一个观战能收到同样的局面；不合规的走法被拒；超时就离座（和电脑下这局结束）；离座以后桌子空出来。
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Pos } from "../src/rules";
 import { devConfig, startServer } from "../src/server";
@@ -8,7 +8,7 @@ let srv: ReturnType<typeof startServer>;
 const port = 18790 + Math.floor(Math.random() * 1000);
 
 beforeAll(() => {
-  srv = startServer({ port, dev: true, config: devConfig({ opponent: "bot", clock: { base: 60_000, inc: 0, cap: 2_000 } }), engines: 2 });
+  srv = startServer({ port, dev: true, config: devConfig({ opponent: "bot", moveMs: 2_000 }), engines: 2 });
 });
 afterAll(() => srv.stop());
 
@@ -72,16 +72,14 @@ test("和电脑下：走子、电脑回、观战、拒绝不合规、离座", as
   await a.until((m) => m.t === "table" && m.no === 1 && !m.seats[0] && !m.seats[1]);
 }, 60_000);
 
-test("超时：第一次电脑代走", async () => {
+test("超时：就是离座，和电脑下这局结束", async () => {
   const c = client("carol");
   await c.opened;
   await c.until((m) => m.t === "hello");
   c.send({ t: "sit", table: 2 });
   await c.until((m) => m.t === "table" && m.no === 2 && m.pos && m.turn === 0);
-  // 一步最多 2 秒：不走，等电脑代走一步，然后电脑自己再走
-  const ev = await c.until((m) => m.t === "event" && /本步超时/.test(m.text), 10_000);
-  expect(ev.text).toContain("由电脑代走一步");
-  const tv = await c.until((m) => m.t === "table" && m.no === 2 && m.log.length >= 2, 15_000);
-  expect(tv.log.length).toBeGreaterThanOrEqual(2);
-  c.send({ t: "stand" });
+  // 一步最多 2 秒：不走
+  const ev = await c.until((m) => m.t === "event" && m.kind === "left", 10_000);
+  expect(ev.text).toBe("你超时了，已离开座位，本局结束，不计胜负");
+  await c.until((m) => m.t === "table" && m.no === 2 && !m.seats[0] && !m.seats[1]);
 }, 40_000);

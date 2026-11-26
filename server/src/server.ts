@@ -15,6 +15,7 @@
 //   { t: "sit", table }     入座
 //   { t: "move", table, from, to }
 //   { t: "stand" }          离座
+//   { t: "bot" }            坐着等对手（或对局中对方离开了）时叫电脑来下
 //   { t: "claim" }          现在领取
 //   { t: "voucher" }        再要一张最新的凭证
 //   { t: "resign" }         认输
@@ -32,7 +33,7 @@
 import { Auth, inScope, newNonce } from "./auth";
 import { EnginePool } from "./engine";
 import { HongbaoInfos, roomConfigOf } from "./hongbao";
-import { CLOCKS, Room, type RoomConfig } from "./room";
+import { Room, type RoomConfig } from "./room";
 import { loadOrCreateKey, writeJudgeBundle } from "./judge-bundle";
 import { Store } from "./store";
 import { Signer } from "./voucher";
@@ -43,12 +44,11 @@ const ENGINE = process.env.JQENGINE ?? new URL("../../target/release/jqengine", 
 export function devConfig(over: Partial<RoomConfig> = {}): RoomConfig {
   return {
     tables: 8,
-    opponent: "human-first",
+    opponent: "either",
     pay: { cap: 330, wins: 5, bonus: 1 },
     top: 3,
-    clock: CLOCKS.fast,
+    moveMs: 30_000,
     pool: 10_000,
-    waitHuman: 20_000,
     openedAt: 0,
     closeAt: null,
     deadlineAt: null,
@@ -58,7 +58,7 @@ export function devConfig(over: Partial<RoomConfig> = {}): RoomConfig {
   };
 }
 
-type Conn = { room: Room | null; id: string; name: string; nonce: string | null; origin: string | null; ping: { n: number; at: number } | null };
+type Conn = { room: Room | null; id: string; name: string; nonce: string | null; origin: string | null; ping: { n: number; at: number } | null; seen: number };
 type WS = import("bun").ServerWebSocket<Conn>;
 
 export interface ServerOptions {
@@ -178,13 +178,19 @@ export function startServer(opts: ServerOptions = {}) {
       refresh(r).catch(() => {});
     }
   }, 200);
-  // 每 15 秒量一次网络往返
+  // 每 15 秒量一次网络往返，也当心跳：45 秒没收到这个连接的任何消息（连回音都没有）就断开它，
+  // 手机换网、电脑睡醒后浏览器发现不了的死连接不会一直算在线
   let pingN = 0;
   const pinger = setInterval(() => {
     pingN++;
+    const now = Date.now();
     for (const set of sockets.values())
       for (const ws of set) {
-        ws.data.ping = { n: pingN, at: Date.now() };
+        if (now - ws.data.seen > 45_000) {
+          ws.close(4008, "no pong");
+          continue;
+        }
+        ws.data.ping = { n: pingN, at: now };
         send(ws, { t: "ping", n: pingN });
       }
   }, 15_000);
@@ -242,7 +248,7 @@ export function startServer(opts: ServerOptions = {}) {
         const origin = req.headers.get("origin");
         // 只放行自己网页的来源（DEV 时不管）
         if (!dev && opts.page && origin !== opts.page) return new Response("来源不对", { status: 403 });
-        const data: Conn = { room: null, id: "", name: "", nonce: null, origin, ping: null };
+        const data: Conn = { room: null, id: "", name: "", nonce: null, origin, ping: null, seen: Date.now() };
         const id = url.searchParams.get("id");
         if (dev && id) {
           data.id = id;
@@ -274,6 +280,7 @@ export function startServer(opts: ServerOptions = {}) {
         send(ws, { t: "nonce", nonce: ws.data.nonce });
       },
       async message(ws, raw) {
+        ws.data.seen = Date.now();
         let m: { t: string; table?: number; from?: number; to?: number; token?: string; side?: number; on?: boolean; e?: string; n?: number };
         try {
           m = JSON.parse(String(raw));
@@ -295,6 +302,7 @@ export function startServer(opts: ServerOptions = {}) {
         else if (m.t === "sit" && m.table) room.sit(id, m.table);
         else if (m.t === "move" && m.table && m.from !== undefined && m.to !== undefined) room.move(id, m.table, { from: m.from, to: m.to });
         else if (m.t === "stand") room.stand(id);
+        else if (m.t === "bot") room.callBot(id);
         else if (m.t === "claim") room.claim(id);
         else if (m.t === "voucher") room.resend(id);
         else if (m.t === "resign") room.resign(id);
@@ -317,6 +325,7 @@ export function startServer(opts: ServerOptions = {}) {
         // 最后一个连接断了：当作切到后台（重连就回来，超过 1 分钟盲盒作废）
         if (!live(room, id)) {
           room.visible(id, false);
+          room.offline(id);
           flush(room);
         }
       },

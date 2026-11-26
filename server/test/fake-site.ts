@@ -48,7 +48,7 @@ export function info(over: Partial<HongbaoInfo> = {}): HongbaoInfo {
     paused: false,
     sender: "10000",
     judge: { id: "jq", version: 1 },
-    params: { opponent: "bot", tables: 2, wins: 5, bonus: 1, top: "3", clock: "fast", advice: "all" },
+    params: { bot: true, botOnly: true, tables: 2, wins: 5, bonus: 1, top: "3", limit: "30", advice: "all" },
     unit: "LDC",
     step: "0.01",
     units: { pool: 10_000, unclaimed: 10_000 },

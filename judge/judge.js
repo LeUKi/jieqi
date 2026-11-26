@@ -10,23 +10,14 @@
 
 export const meta = {
   name: "全乱揭棋",
-  description: "大厅里 1–8 张棋桌，和电脑或真人下全乱揭棋，赢一局拿一份；观战推荐着法得盲盒",
+  description: "大厅里 1–8 张棋桌，和电脑或真人下全乱揭棋，赢一局拿一份；观战提建议得盲盒",
   page: "https://jieqi.lafi.sh/",
   points: true,
 };
 
 export const params = [
-  {
-    key: "opponent",
-    label: "和谁下",
-    type: "choice",
-    default: "human-first",
-    options: [
-      { value: "human-first", label: "先找真人", hint: "对面空着等 20 秒，没人来就由电脑对弈", set: { tables: 8, wins: 5, top: "3", clock: "fast", bonus: 1, advice: "all" } },
-      { value: "bot", label: "只和电脑下", hint: "随时能开始，不用等人", set: { tables: 8, wins: 5, top: "3", clock: "fast", bonus: 1, advice: "all" } },
-      { value: "human", label: "只和真人下", hint: "一直等人，适合约好的棋友；领取范围要写上指定的人", set: { tables: 4, wins: 3, top: "3", clock: "standard", bonus: 1, advice: "none" } },
-    ],
-  },
+  { key: "bot", label: "有电脑对手", hint: "坐下的人可以选马上和电脑下", type: "switch", default: true },
+  { key: "botOnly", label: "只和电脑下", hint: "不等真人，坐下就和电脑下", type: "switch", default: false, when: { param: "bot", is: true } },
   { key: "tables", label: "几张棋桌", hint: "最多 8 张", type: "integer", min: 1, max: 8, default: 8 },
   { key: "wins", label: "每人最多赢几次有奖", hint: "第 1 胜拿得最少，越往后越多", type: "integer", min: 1, max: 10, default: 5 },
   { key: "cap", label: "每人最多拿", hint: "不填就是奖池的 1/30；底价、加成、盲盒加在一起算", type: "money", min: 1, required: false },
@@ -36,32 +27,33 @@ export const params = [
     label: "电脑最强到",
     type: "choice",
     default: "3",
-    when: { param: "opponent", is: ["human-first", "bot"] },
+    when: { param: "bot", is: true },
     options: [
       { value: "2", label: "2 级", hint: "多数人能赢满" },
       { value: "3", label: "3 级", hint: "要认真下" },
     ],
   },
   {
-    key: "clock",
-    label: "每局多快",
+    key: "limit",
+    label: "每步限时",
+    hint: "超时就离开座位，桌边的人可以接着下",
     type: "choice",
-    default: "fast",
+    default: "30",
     options: [
-      { value: "fast", label: "快棋", hint: "每方 3 分钟，每步加 3 秒，一步最多 40 秒" },
-      { value: "standard", label: "标准", hint: "每方 5 分钟，每步加 5 秒，一步最多 60 秒" },
-      { value: "slow", label: "慢棋", hint: "每方 10 分钟，每步加 10 秒，一步最多 90 秒" },
+      { value: "20", label: "20 秒" },
+      { value: "30", label: "30 秒" },
+      { value: "60", label: "60 秒" },
     ],
   },
   {
     key: "advice",
-    label: "观战者能推荐着法",
+    label: "观战者能提建议",
     type: "choice",
     default: "all",
     options: [
       { value: "all", label: "都能" },
       { value: "pve", label: "只在和电脑下的桌" },
-      { value: "none", label: "不能", hint: "没有推荐，也就没有盲盒" },
+      { value: "none", label: "不能", hint: "没有建议，也就没有盲盒" },
     ],
   },
 ];
@@ -69,7 +61,7 @@ export const params = [
 export const hongbao = {
   deadline: { value: 3, unit: "hours" },
   pageAutoOpen: true,
-  note: "[进入全乱揭棋大厅](#附带网页)\n全乱揭棋：除将、帅外的 30 个棋子红黑混合，背面朝上随机摆放。暗子由所在半边的一方走，第一步按所在位置的棋子走法，走后翻开；翻开为哪方的棋子，就归哪方。吃掉对方的将（帅）即获胜。\n每局获胜可得一次奖励，金额在开局前确定，逐次增加；另有连胜、吃子、悬赏加成。观战时推荐的着法被采用，可得盲盒。\n截止时未发放的部分退回发红包的人。",
+  note: "[进入全乱揭棋大厅](#附带网页)\n全乱揭棋：除将、帅外的 30 个棋子红黑混合，背面朝上随机摆放。暗子由所在半边的一方走，第一步按所在位置的棋子走法，走后翻开；翻开为哪方的棋子，就归哪方。双方都可以吃任何暗子，吃掉时翻开，是自己的棋子也照样拿掉。吃掉对方的将（帅）即获胜。\n每局获胜可得一次奖励，金额在开局前确定，逐次增加；另有连胜、吃子、悬赏加成。观战时提的建议被采用，可得盲盒。\n截止时未发放的部分退回发红包的人。",
 };
 
 /** 每人最多（最小单位） */
@@ -98,16 +90,14 @@ export function explain(params, hb) {
   const cap = capOf(params, hb.total);
   const fmt = (v) => money(hb, v);
   const first = baseFor(cap, params.wins, 1), last = baseFor(cap, params.wins, params.wins);
-  const per = { fast: 64, standard: 48, slow: 30 }[params.clock] * params.tables / 8;
-  const who = { "human-first": "先找真人，20 秒无人入座由电脑对弈", bot: "只和电脑下", human: "只和真人下" }[params.opponent];
+  const per = ({ "20": 64, "30": 56, "60": 44 }[params.limit] ?? 56) * params.tables / 8;
+  const who = params.bot === false ? "只和真人下" : params.botOnly ? "只和电脑下" : "坐下的人可以选等真人或和电脑下";
   const summary = [
     `每人最多拿 ${fmt(cap)}。第 1 胜 ${fmt(first)}，逐次增加，第 ${params.wins} 胜 ${fmt(last)}`,
     `${params.bonus ? `另有连胜、吃子、悬赏加成，每局最多 ${fmt(addCap(cap, params.bonus))}；` : ""}奖池发完即结束`,
     `${params.tables} 张棋桌，一小时最多约 ${Math.round(per)} 局。${who}`,
   ];
-  const warnings = {};
-  if (params.opponent === "human") warnings.opponent = "人少时需要等待对手；没下过象棋的人很难获胜";
-  return { summary, warnings };
+  return { summary, warnings: {} };
 }
 
 // 正式公钥。换钥匙要发新版本，旧钥匙留到用它开放的红包都结束

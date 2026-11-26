@@ -191,10 +191,10 @@ impl Pos {
         self.cells.iter().filter(|c| !c.is_empty() && c.dark()).count()
     }
 
-    /// side 的子能不能吃 target：对方的子（翻开的对方颜色，或者在对方半边扣着的子）
+    /// side 的子能不能吃 target：翻开的对方的子，或者任何扣着的子（不管在哪半边，吃了翻开，是自己的也照样拿掉）
     #[inline]
     fn can_take(target: Cell, side: u8) -> bool {
-        !target.is_empty() && target.side() != side
+        !target.is_empty() && (target.dark() || target.side() != side)
     }
 
     /// 某一格上的子能走到哪（不管走完自己的将帅是否被吃）。扣着的子按开局位置的兵种走，

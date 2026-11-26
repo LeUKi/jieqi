@@ -88,7 +88,8 @@ export class Pos {
     if (!c) return;
     const side = sideOf(c);
     const f0 = fileOf(from), r0 = rankOf(from);
-    const take = (t: number) => t !== 0 && sideOf(t) !== side;
+    // 能吃的：翻开的对方的子，或者任何扣着的子（不管在哪半边，吃了翻开，是自己的也照样拿掉）
+    const take = (t: number) => t !== 0 && (isDark(t) || sideOf(t) !== side);
     const push = (f: number, r: number) => {
       const t = sq(f, r);
       const tc = this.cells[t];
@@ -196,6 +197,20 @@ export class Pos {
       if (buf.some((m) => m.to === target)) return true;
     }
     return false;
+  }
+
+  /** by 一方哪些子吃得到 target 这一格（按公开的局面：扣着的子按它站的位置的兵种走）。网页拿它画将军的线 */
+  attackers(target: number, by: number): number[] {
+    const out: number[] = [];
+    const buf: Move[] = [];
+    for (let s = 0; s < NSQ; s++) {
+      const c = this.cells[s];
+      if (!c || sideOf(c) !== by) continue;
+      buf.length = 0;
+      this.pieceMoves(s, buf);
+      if (buf.some((m) => m.to === target)) out.push(s);
+    }
+    return out;
   }
 
   inCheck(side: number): boolean {

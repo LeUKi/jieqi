@@ -1,0 +1,186 @@
+<!doctype html><meta charset="utf-8"><body style="margin:20px;width:680px;font-family:sans-serif">
+<h2 class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">全乱揭棋流光倒计时演示：光沿桌边顺时针流动，轮到哪一方就铺满那一方的桌边，再随时间缩短、变色；走棋后从这一方的左手边流向对面。</h2>
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px">
+  <button id="bMove">走一步</button>
+  <button id="bAuto" aria-pressed="true">自动对弈：开</button>
+  <label style="font-size:13px;color:var(--text-secondary,#666);display:flex;align-items:center;gap:6px">每步<select id="sLim"><option value="10">10 秒（看得快）</option><option value="20">20 秒</option><option value="30" selected>30 秒</option><option value="60">60 秒</option></select></label>
+  <label style="font-size:13px;color:var(--text-secondary,#666);display:flex;align-items:center;gap:6px">倒计时数字<select id="sNum"><option value="10" selected>最后 10 秒</option><option value="99">一直显示</option><option value="0">不显示</option></select></label>
+  <button id="bEnd">看最后几秒</button>
+  <button id="bSnd" aria-pressed="false">声音：关</button>
+  <button id="bReset">重新开始</button>
+</div>
+<div id="lblB" style="text-align:center;font-size:13px;color:var(--text-secondary,#666);height:20px;line-height:20px">黑方</div>
+<canvas id="cv" style="display:block;width:100%;height:520px;cursor:pointer" aria-label="棋桌，点一下等于走一步"></canvas>
+<div id="lblR" style="text-align:center;font-size:13px;color:var(--text-secondary,#666);height:20px;line-height:20px">红方（你）</div>
+<div id="st" style="text-align:center;font-size:13px;color:var(--text-primary,#222);margin-top:6px;min-height:20px"></div>
+<script>
+(() => {
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+let CW = 640, CH = 520, dpr = Math.min(2, window.devicePixelRatio || 1);
+let T, P, PER = 1, EW = 1, HALF = 1, B;
+const RIM = 9, RAD = 16;
+function build() {
+  const old = PER;
+  const th0 = CH - 8; let tw = th0 / 1.12, th = th0;
+  if (tw > CW - 8) { tw = CW - 8; th = tw * 1.12; }
+  const X0 = (CW - tw) / 2, Y0 = (CH - th) / 2; T = { x: X0, y: Y0, w: tw, h: th };
+  const x0 = X0 + RIM, y0 = Y0 + RIM, x1 = X0 + tw - RIM, y1 = Y0 + th - RIM, r = RAD;
+  const W = x1 - x0 - 2 * r, Hs = y1 - y0 - 2 * r, c = Math.PI * r / 2;
+  const arc = (cx, cy, a0) => ({ len: c, at: u => { const a = a0 + u * Math.PI / 2; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; } });
+  const seg = (ax, ay, bx, by, len) => ({ len, at: u => [ax + (bx - ax) * u, ay + (by - ay) * u] });
+  P = [arc(x0 + r, y1 - r, Math.PI / 2), seg(x0, y1 - r, x0, y0 + r, Hs), arc(x0 + r, y0 + r, Math.PI), seg(x0 + r, y0, x1 - r, y0, W),
+       arc(x1 - r, y0 + r, 1.5 * Math.PI), seg(x1, y0 + r, x1, y1 - r, Hs), arc(x1 - r, y1 - r, 0), seg(x1 - r, y1, x0 + r, y1, W)];
+  PER = 2 * (W + Hs) + 4 * c; EW = W; HALF = PER / 2;
+  const m = Math.max(52, tw * .13), bw = tw - 2 * m, bh = th - 2 * m, cell = Math.min(bw / 8, bh / 9);
+  B = { cell, x: CW / 2 - cell * 4, y: CH / 2 - cell * 4.5 };
+  return old;
+}
+function at(s) { s = ((s % PER) + PER) % PER; for (const p of P) { if (s <= p.len) return p.at(p.len ? s / p.len : 0); s -= p.len; } return P[0].at(0); }
+function layout() {
+  CW = cv.clientWidth || 640; CH = Math.round(Math.min(Math.max(CW * 0.82, 380), 560));
+  cv.style.height = CH + 'px'; cv.width = CW * dpr; cv.height = CH * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const old = build(); if (old > 1 && old !== PER) { const k = PER / old; A *= k; head *= k; tail *= k; if (anim) { anim.h0 *= k; anim.t0 *= k; } }
+}
+const ease = k => (k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+const STOPS = [[1, [47, 191, 143]], [.5, [240, 168, 48]], [.22, [229, 72, 77]], [0, [229, 72, 77]]];
+function colOf(f) { for (let i = 0; i < STOPS.length - 1; i++) { const [fa, ca] = STOPS[i], [fb, cb] = STOPS[i + 1]; if (f <= fa && f >= fb) { const u = (fa - f) / (fa - fb || 1); return ca.map((v, j) => v + (cb[j] - v) * u); } } return STOPS[f > 1 ? 0 : 3][1]; }
+const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+let side = 0, A = 0, head = 0, tail = 0, turnAt = 0, lim = 30000, anim = null, over = null, auto = true, autoAt = 0, lastSec = 99, flash = null, numMode = 10;
+const now = () => performance.now();
+const frac = t => Math.max(0, 1 - (t - turnAt) / lim);
+const NAME = ['红方', '黑方'];
+// 最后 5 秒：h 从 0 涨到 1；beat 每到整秒（和滴答同时）跳到 1 再很快落下
+function hurryOf(t) {
+  const left = lim - (t - turnAt);
+  if (over || anim || left > 5000 || left <= 0) return { on: false, h: 0, beat: 0 };
+  return { on: true, h: (5000 - left) / 5000, beat: Math.exp(-(((t - turnAt) % 1000) / 1000) * 4.5) };
+}
+function schedule(t) {
+  const r = Math.random();
+  const think = r < .65 ? 1500 + Math.random() * 5000 : r < .93 ? lim * (.45 + Math.random() * .4) : lim + 2000;
+  autoAt = t + think;
+}
+function startGame(t) {
+  over = null; side = 0; A = (Math.floor(head / PER) + 1) * PER; turnAt = t;
+  anim = { start: t, dur: 800, h0: A - EW, t0: A - EW, c0: colOf(1) }; head = A - EW; tail = A - EW;
+  lastSec = 99; schedule(t); status();
+}
+function move(t) {
+  if (over) return;
+  const c0 = colOf(frac(t)); side ^= 1; A += HALF; turnAt = t;
+  anim = { start: t, dur: 950, h0: head, t0: tail, c0 };
+  lastSec = 99; schedule(t); snd.clack(); if (side === 0) setTimeout(() => snd.turn(), 650); status();
+}
+function timeout(t) {
+  over = { side, at: t }; flash = { at: t, p: at(A) }; snd.out(); status();
+  setTimeout(() => startGame(now()), 2600);
+}
+function status() {
+  $('st').textContent = over ? `${NAME[over.side]}超时，已离开座位。2 秒后重新开始` : `轮到${NAME[side]}${side === 0 ? '（你）' : ''}，每步 ${lim / 1000} 秒`;
+}
+function update(t) {
+  const f = frac(t), tgt = A - EW * f;
+  if (anim) {
+    const k = Math.min(1, (t - anim.start) / anim.dur), kh = ease(k), kt = ease(Math.max(0, (k - .14) / .86));
+    head = anim.h0 + (A - anim.h0) * kh; tail = Math.min(head, anim.t0 + (tgt - anim.t0) * kt);
+    if (k >= 1) anim = null;
+  } else if (!over) { head = A; tail = tgt; }
+  if (!over && !anim && f <= 0) timeout(t);
+  if (!over && auto && t >= autoAt) move(t);
+  if (!over) { const left = Math.ceil((1 - (t - turnAt) / lim) * lim / 1000); if (left <= 5 && left >= 1 && left < lastSec) { lastSec = left; snd.tick(); } }
+}
+function rrect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+const bx = f => B.x + f * B.cell, by = r => B.y + (9 - r) * B.cell;
+// 最后几秒：轮到的那一方那条桌边往里泛光，每秒跳一下；超时时整条边闪一下红
+function drawSpill(t) {
+  const hu = hurryOf(t);
+  let a = 0, col = colOf(frac(t)), s = side;
+  if (hu.on) a = .07 + .1 * hu.h + .24 * hu.beat * (.45 + .55 * hu.h);
+  if (flash) { const k = (t - flash.at) / 900; if (k < 1) { a = Math.max(a, .42 * (1 - k)); col = [229, 72, 77]; s = over ? over.side : side; } }
+  if (a < .004) return;
+  const depth = T.h * .22, y0 = s === 0 ? T.y + T.h : T.y, y1 = s === 0 ? y0 - depth : y0 + depth;
+  ctx.save(); rrect(T.x, T.y, T.w, T.h, 22); ctx.clip();
+  const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, rgba(col, a)); g.addColorStop(1, rgba(col, 0));
+  ctx.fillStyle = g; ctx.fillRect(T.x, Math.min(y0, y1), T.w, depth); ctx.restore();
+}
+function drawBoard(t) {
+  rrect(T.x, T.y, T.w, T.h, 22); ctx.fillStyle = '#f1ebe0'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = '#d3c7b2'; ctx.stroke();
+  drawSpill(t);
+  ctx.strokeStyle = 'rgba(120,92,60,.42)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let r = 0; r < 10; r++) { ctx.moveTo(bx(0), by(r)); ctx.lineTo(bx(8), by(r)); }
+  for (let f = 0; f < 9; f++) { if (f === 0 || f === 8) { ctx.moveTo(bx(f), by(0)); ctx.lineTo(bx(f), by(9)); } else { ctx.moveTo(bx(f), by(0)); ctx.lineTo(bx(f), by(4)); ctx.moveTo(bx(f), by(5)); ctx.lineTo(bx(f), by(9)); } }
+  ctx.moveTo(bx(3), by(0)); ctx.lineTo(bx(5), by(2)); ctx.moveTo(bx(5), by(0)); ctx.lineTo(bx(3), by(2));
+  ctx.moveTo(bx(3), by(9)); ctx.lineTo(bx(5), by(7)); ctx.moveTo(bx(5), by(9)); ctx.lineTo(bx(3), by(7));
+  ctx.stroke();
+  const pr = B.cell * .4;
+  const dark = [];
+  for (const [r, fs] of [[0, [0, 1, 2, 3, 5, 6, 7, 8]], [2, [1, 7]], [3, [0, 2, 4, 6, 8]]]) for (const f of fs) { dark.push([f, r]); dark.push([f, 9 - r]); }
+  for (const [f, r] of dark) {
+    ctx.beginPath(); ctx.arc(bx(f), by(r), pr, 0, Math.PI * 2); ctx.fillStyle = '#7a5638'; ctx.fill();
+    ctx.lineWidth = 1.2; ctx.strokeStyle = '#a07a55'; ctx.beginPath(); ctx.arc(bx(f), by(r), pr * .78, 0, Math.PI * 2); ctx.stroke();
+  }
+  for (const [r, ch, col] of [[0, '帅', '#c0392b'], [9, '将', '#2b2e33']]) {
+    ctx.beginPath(); ctx.arc(bx(4), by(r), pr, 0, Math.PI * 2); ctx.fillStyle = '#f8f3ea'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = col; ctx.stroke();
+    ctx.fillStyle = col; ctx.font = `500 ${Math.round(pr * 1.05)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ch, bx(4), by(r) + 1);
+  }
+}
+function pathAlong(a, b, step) { const n = Math.max(1, Math.ceil((b - a) / step)); ctx.beginPath(); let p = at(a); ctx.moveTo(p[0], p[1]); for (let i = 1; i <= n; i++) { p = at(a + (b - a) * i / n); ctx.lineTo(p[0], p[1]); } }
+function drawLight(t) {
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  pathAlong(0, PER, 4); ctx.closePath(); ctx.strokeStyle = 'rgba(120,92,60,.10)'; ctx.lineWidth = 5; ctx.stroke();
+  const len = head - tail; if (len < .6) return;
+  const f = frac(t), c1 = colOf(over ? 0 : f), c = anim ? anim.c0.map((v, i) => v + (c1[i] - v) * ease(Math.min(1, (t - anim.start) / anim.dur))) : c1;
+  const leftMs = (1 - (t - turnAt) / lim) * lim, hu = hurryOf(t), hurry = hu.on;
+  // 最后几秒越来越粗、光晕越来越大，每到整秒亮一下
+  pathAlong(tail, head, 3); ctx.strokeStyle = rgba(c, .16 + .14 * hu.h + .3 * hu.beat); ctx.lineWidth = 14 + 16 * hu.h + 18 * hu.beat; ctx.stroke();
+  pathAlong(tail, head, 3); ctx.strokeStyle = rgba(c, .95); ctx.lineWidth = 4.5 + 2.5 * hu.h + 2.5 * hu.beat; ctx.stroke();
+  if (hu.beat > .05) { pathAlong(tail, head, 3); ctx.strokeStyle = `rgba(255,255,255,${.55 * hu.beat})`; ctx.lineWidth = 2; ctx.stroke(); }
+  const span = len + 60, sc = tail - 30 + ((t / 1500) % 1) * span, a = Math.max(tail, sc - 26), b = Math.min(head, sc + 26);
+  if (b - a > 2) { pathAlong(a, b, 2); const pa = at(sc - 26), pb = at(sc + 26), g = ctx.createLinearGradient(pa[0], pa[1], pb[0], pb[1]); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, 'rgba(255,255,255,.75)'); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.strokeStyle = g; ctx.lineWidth = 2.5; ctx.stroke(); }
+  const secs = Math.ceil(leftMs / 1000);
+  if (!over && !anim && secs <= numMode) {
+    const p = at(A - 16), inward = p[1] < CH / 2 ? 1 : -1;
+    ctx.save(); ctx.translate(p[0], p[1] + inward * (hurry ? 27 : 21)); const k = 1 + .32 * hu.beat; ctx.scale(k, k);
+    ctx.fillStyle = rgba(c, 1); ctx.font = `${hurry ? 600 : 500} ${hurry ? 28 : 17}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(secs), 0, 0); ctx.restore();
+  }
+}
+function drawFlash(t) {
+  if (!flash) return; const k = (t - flash.at) / 700; if (k >= 1) { flash = null; return; }
+  ctx.beginPath(); ctx.arc(flash.p[0], flash.p[1], 6 + 26 * ease(k), 0, Math.PI * 2); ctx.strokeStyle = `rgba(229,72,77,${.8 * (1 - k)})`; ctx.lineWidth = 3; ctx.stroke();
+}
+let lblCache = '';
+function labels(t) {
+  const secs = Math.max(0, Math.ceil((1 - (t - turnAt) / lim) * lim / 1000));
+  const rb = !over && side === 1 ? `黑方 · 还剩 ${secs} 秒` : '黑方', rr = !over && side === 0 ? `红方（你）· 还剩 ${secs} 秒` : '红方（你）';
+  const key = rb + rr; if (key === lblCache) return; lblCache = key; $('lblB').textContent = rb; $('lblR').textContent = rr;
+}
+function frame() { const t = now(); update(t); ctx.clearRect(0, 0, CW, CH); drawBoard(t); drawLight(t); drawFlash(t); labels(t); requestAnimationFrame(frame); }
+const snd = (() => {
+  let ac = null, on = false;
+  const env = (node, t0, peak, dec) => { const g = ac.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(peak, t0 + .004); g.gain.exponentialRampToValueAtTime(.0001, t0 + dec); node.connect(g); g.connect(ac.destination); return g; };
+  const noise = dur => { const b = ac.createBuffer(1, Math.ceil(ac.sampleRate * dur), ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = ac.createBufferSource(); s.buffer = b; return s; };
+  const tone = (type, f0, f1, t0, peak, dec) => { const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t0); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t0 + dec); env(o, t0, peak, dec); o.start(t0); o.stop(t0 + dec + .02); };
+  return {
+    toggle() { on = !on; if (on && !ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac && ac.state === 'suspended') ac.resume(); return on; },
+    clack() { if (!on) return; const t0 = ac.currentTime; tone('triangle', 620, 420, t0, .55, .09); const n = noise(.05), bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 1.4; n.connect(bp); env(bp, t0, .5, .05); n.start(t0); },
+    tick() { if (!on) return; const t0 = ac.currentTime; tone('sine', 1250, 0, t0, .18, .05); },
+    turn() { if (!on) return; const t0 = ac.currentTime; tone('sine', 660, 0, t0, .16, .16); tone('sine', 880, 0, t0 + .11, .16, .2); },
+    out() { if (!on) return; const t0 = ac.currentTime; tone('sine', 180, 90, t0, .5, .35); tone('triangle', 240, 120, t0 + .02, .2, .3); },
+  };
+})();
+$('bMove').onclick = () => move(now());
+cv.addEventListener('pointerdown', () => move(now()));
+$('bAuto').onclick = e => { auto = !auto; e.target.textContent = `自动对弈：${auto ? '开' : '关'}`; e.target.setAttribute('aria-pressed', String(auto)); if (auto) schedule(now()); };
+$('bSnd').onclick = e => { const on = snd.toggle(); e.target.textContent = `声音：${on ? '开' : '关'}`; e.target.setAttribute('aria-pressed', String(on)); };
+$('sLim').onchange = e => { lim = Number(e.target.value) * 1000; startGame(now()); };
+$('sNum').onchange = e => { numMode = Number(e.target.value); };
+$('bReset').onclick = () => startGame(now());
+// 跳到这一步只剩 6.5 秒，这一步不走，看到超时
+$('bEnd').onclick = () => { const t = now(); if (over) return; const f0 = frac(t); turnAt = t - (lim - 6500); autoAt = Infinity; lastSec = 99; anim = { start: t, dur: 500, h0: head, t0: tail, c0: colOf(f0) }; };
+new ResizeObserver(() => layout()).observe(cv);
+layout(); startGame(now()); requestAnimationFrame(frame);
+})();
+</script>
