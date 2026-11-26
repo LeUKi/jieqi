@@ -24,8 +24,7 @@
     "tables": 8,
     "wins": 5,
     "bonus": 1,
-    "top": "3",
-    "limit": "30",
-    "advice": "all"
+    "level": "2",
+    "limit": "30"
   }
 }

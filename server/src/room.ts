@@ -31,14 +31,12 @@ export interface RoomConfig {
   tables: number;
   opponent: Opponent;
   pay: PayConfig;
-  /** 电脑最强到 2 级还是 3 级 */
-  top: 2 | 3;
+  /** 电脑几级（1–3），发红包的人选，所有人一样，不随胜数变 */
+  level: 1 | 2 | 3;
   /** 每步限时（毫秒）：每一步都一样，走完下一步重新计时 */
   moveMs: number;
   /** 奖池（最小单位） */
   pool: number;
-  /** 观战者能推荐着法：都能、只在和电脑下的桌、不能 */
-  advice?: "all" | "pve" | "none";
   /** 最小单位，比如 "0.01"；写金额用 */
   step?: string;
   /** 单位：LDC、🐟 或三方积分的单位 */
@@ -59,7 +57,7 @@ export interface RoomConfig {
 export function upgradeConfig(c: RoomConfig & { clock?: { cap: number }; opponent: string }): RoomConfig {
   const opponent: Opponent = c.opponent === "bot" || c.opponent === "human" ? c.opponent : "either";
   const moveMs = c.moveMs ?? (c.clock && c.clock.cap <= 40_000 ? 30_000 : 60_000);
-  return { ...c, opponent, moveMs };
+  return { ...c, opponent, moveMs, level: c.level ?? 2 };
 }
 
 export interface Player extends PlayerMoney {
@@ -271,7 +269,7 @@ export class Room {
       you: this.me(p),
       room: this.summary(),
       notes: c.notes ?? [],
-      cfg: { step: c.step ?? "0.01", unit: c.unit ?? "LDC", pay: c.pay, tables: c.tables, opponent: c.opponent, advice: c.advice ?? "all", top: c.top, moveMs: c.moveMs, closeAt: c.closeAt ?? null, deadlineAt: c.deadlineAt ?? null },
+      cfg: { step: c.step ?? "0.01", unit: c.unit ?? "LDC", pay: c.pay, tables: c.tables, opponent: c.opponent, level: c.level, moveMs: c.moveMs, closeAt: c.closeAt ?? null, deadlineAt: c.deadlineAt ?? null },
     });
     if (p.watching) this.send(id, this.tableView(this.tables[p.watching - 1]));
     return p;
@@ -505,10 +503,9 @@ export class Room {
     return null;
   }
 
-  /** 电脑档：第 n 胜用第 ⌈top·n/N⌉ 档 */
-  private tierFor(p: PlayerMoney) {
-    const n = Math.min(p.wins + 1, this.cfg.pay.wins);
-    return Math.max(1, Math.min(this.cfg.top, Math.ceil((this.cfg.top * n) / this.cfg.pay.wins)));
+  /** 电脑几级：发红包的人选的，所有人一样 */
+  private tierFor(_p: PlayerMoney) {
+    return this.cfg.level;
   }
 
   private maybeStart(t: Table) {
@@ -630,9 +627,6 @@ export class Room {
   private adviceBlock(t: Table, side: number): string | null {
     const g = t.game;
     if (!g || g.outcome) return "这一桌没有在对局";
-    if (this.cfg.advice === "none") return "本红包未开启观战建议";
-    const hasBot = t.seats.some((s) => s?.kind === "bot");
-    if (this.cfg.advice === "pve" && !hasBot) return "本红包只在与电脑对弈的棋桌开启观战建议";
     const s = t.seats[side];
     if (!s) return "座位空着，有人坐下后才能提建议";
     if (s.kind === "bot") return t.thinking ? "电脑正在走棋，请稍候" : "不能给电脑提建议";
@@ -1175,7 +1169,7 @@ export class Room {
       if (!g || g.outcome) {
         if (t.grabs.length) continue;
         if (this.closedWhy()) continue;
-        // 下完一局：桌边有能抢座的观战者就让座；没有就接着下（电脑按新的胜数换档）
+        // 下完一局：桌边有能抢座的观战者就让座；没有就接着下
         if (g?.outcome && now >= t.nextAt && t.nextAt > 0) {
           t.nextAt = 0;
           const seated = t.seats.map((s) => (s?.kind === "human" ? this.players.get(s.id)! : null));

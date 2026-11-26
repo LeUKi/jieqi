@@ -4,13 +4,12 @@ import { HongbaoInfos, roomConfigOf } from "../src/hongbao";
 import { info } from "./fake-site";
 
 test("参数换成房间配置", () => {
-  const c = roomConfigOf(info({ params: { bot: true, botOnly: true, tables: 3, wins: 4, cap: 400, bonus: 2, top: "2", limit: "60", advice: "pve" } }));
+  const c = roomConfigOf(info({ params: { bot: true, botOnly: true, tables: 3, wins: 4, cap: 400, bonus: 2, level: "3", limit: "60", advice: "pve" } }));
   expect(c.tables).toBe(3);
   expect(c.opponent).toBe("bot");
   expect(c.pay).toEqual({ cap: 400, wins: 4, bonus: 2 });
-  expect(c.top).toBe(2);
+  expect(c.level).toBe(3);
   expect(c.moveMs).toBe(60_000);
-  expect(c.advice).toBe("pve");
   expect(c.pool).toBe(10_000);
   expect(c.openedAt).toBe(Date.parse("2026-10-24T03:00:00.000Z"));
   expect(c.sender).toBe("10000");
@@ -18,13 +17,13 @@ test("参数换成房间配置", () => {
   expect(c.notes).toEqual([]);
 });
 
-test("不填的用默认：每人最多是奖池的 1/30，8 桌、5 胜、有电脑、每步 30 秒", () => {
+test("不填的用默认：每人最多是奖池的 1/30，8 桌、5 胜、有电脑、电脑 2 级、每步 30 秒", () => {
   const c = roomConfigOf(info({ params: {} }));
   expect(c.pay).toEqual({ cap: 333, wins: 5, bonus: 1 });
   expect(c.tables).toBe(8);
   expect(c.opponent).toBe("either");
   expect(c.moveMs).toBe(30_000);
-  expect(c.top).toBe(3);
+  expect(c.level).toBe(2);
 });
 
 test("两个开关：没有电脑、有电脑、只和电脑下；领取范围不改参数", () => {

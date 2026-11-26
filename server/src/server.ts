@@ -46,7 +46,7 @@ export function devConfig(over: Partial<RoomConfig> = {}): RoomConfig {
     tables: 8,
     opponent: "either",
     pay: { cap: 330, wins: 5, bonus: 1 },
-    top: 3,
+    level: 2,
     moveMs: 30_000,
     pool: 10_000,
     openedAt: 0,

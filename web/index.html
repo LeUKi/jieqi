@@ -79,6 +79,17 @@ button.danger:hover{background:#b93a30}
 .tip{position:fixed;z-index:8;max-width:240px;padding:8px 12px;border-radius:12px;background:var(--ink);color:#fff;font-size:13px;line-height:1.4;font-weight:600;box-shadow:0 8px 24px rgba(28,38,52,.25);pointer-events:none}
 .tip::after{content:"";position:absolute;left:var(--ax,50%);bottom:-6px;margin-left:-6px;border:6px solid transparent;border-bottom:0;border-top-color:var(--ink)}
 .guidebtn{display:inline-flex;margin:6px 0 2px;min-height:34px;padding:0 12px;font-size:13px}
+button.foldbtn{width:48px;height:48px;min-height:48px;flex:none;background:var(--card);box-shadow:var(--shadow)}
+body.tm button.foldbtn{width:44px;height:44px;min-height:44px}
+.unfold{position:fixed;z-index:6;top:calc(env(safe-area-inset-top,0px) + 10px);right:var(--gr);width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;display:grid;place-items:center}
+.drop{position:fixed;z-index:6;top:calc(env(safe-area-inset-top,0px) + 10px);left:var(--gl);min-height:44px;padding:0 18px;font-size:15px}
+.unfold b{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;line-height:18px;text-align:center}
+@media (max-width:719px){
+  .top,.viewctl,.bty,#sheet .bar,#sheet .prow{transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s}
+  body.folded .top,body.folded .viewctl,body.folded .bty{translate:0 -190px;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
+  body.folded #sheet .bar,body.folded #sheet .prow{translate:0 240px;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
+}
+@media (max-width:430px){body.tm .rulesbtn .rt{display:none}body.tm .rulesbtn{padding:0 10px}}
 .sndbtn{display:grid;place-items:center;width:48px;height:48px;padding:0;flex:none}
 .sndbtn .mute{display:none}.sndbtn.off .mute{display:inline}.sndbtn.off .wave{display:none}.sndbtn.off{color:#8d939b}
 body.tm .sndbtn{width:44px;height:44px}
@@ -360,6 +371,19 @@ body.tm .pool{height:44px}
 .gate{position:fixed;z-index:9;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100% - 32px));box-sizing:border-box;padding:20px 18px 16px;text-align:center}
 .gate p{margin:0 0 12px;font-size:15px;line-height:1.6;color:var(--ink)}
 .gate button{min-height:46px;min-width:140px}
+.gate.withinfo{width:min(380px,calc(100% - 32px));text-align:left}
+.gate.withinfo #gateBtn{display:block;margin:14px 0 0 auto}
+.gate.withinfo p{margin:12px 0 0;font-size:14px}
+.hbinfo{font-size:14px;line-height:1.55;color:var(--ink)}
+.hbwho{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.hbwho .av{width:40px;height:40px;border-radius:50%;overflow:hidden;flex:none;display:grid;place-items:center;background:#eef1f5;font-style:normal;font-weight:800;color:var(--ink-2)}
+.hbwho .av img{width:100%;height:100%;object-fit:cover}
+.hbwho b{display:block;font-size:15px}
+.hbwho small{display:block;font-size:12px;color:var(--ink-2)}
+.hbinfo dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}
+.hbinfo dt{color:var(--ink-2);font-weight:600}
+.hbinfo dd{margin:0}
+#rulesHow .hbinfo{margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid #e6e9ed}
 .rules .note{margin:6px 0 8px;padding:8px 10px;background:#fff6dd;border-radius:8px;color:var(--ink)}
 .rules .mine{margin:6px 0 10px;padding:10px 12px;background:var(--soft);border-radius:10px}
 .rules .mine p{margin:0 0 8px}
@@ -387,8 +411,11 @@ body.tm .pool{height:44px}
     <span><b id="poolNow">1.80</b><small id="poolScoop">奖池余额</small></span>
   </button>
   <button class="sndbtn" id="btnSnd" aria-pressed="true" aria-label="声音：开"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z" fill="currentColor"/><path class="wave" d="M15.3 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path class="mute" d="M15.6 9.6l4.8 4.8m0-4.8-4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button>
-  <button class="rulesbtn" id="btnRules" aria-expanded="false" aria-controls="rules"><span class="q" aria-hidden="true">?</span>规则</button>
+  <button class="icon foldbtn" id="btnFold" hidden aria-label="收起界面，让棋盘大一点"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h4v4M14 10l6-6M8 20H4v-4M4 20l6-6M16 20h4v-4M14 14l6 6M8 4H4v4M4 4l6 6"/></svg></button>
+  <button class="rulesbtn" id="btnRules" aria-expanded="false" aria-controls="rules" aria-label="规则"><span class="q" aria-hidden="true">?</span><span class="rt">规则</span></button>
 </header>
+<button class="drop card" id="btnDrop" hidden>放下</button>
+<button class="unfold card" id="btnUnfold" hidden aria-label="展开界面"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h4V5M3 3l6 6M5 15h4v4M3 21l6-6M19 9h-4V5M15 9l6-6M19 15h-4v4M15 15l6 6"/></svg><b id="unfoldN" hidden></b></button>
 
 <ol id="feed" class="feed" aria-live="polite"></ol>
 
@@ -420,7 +447,7 @@ body.tm .pool{height:44px}
   <div id="rulesHow"></div>
 </section>
 
-<div id="gate" class="gate card" role="dialog" aria-live="polite"><p id="gateText">正在载入全乱揭棋…</p><button id="gateBtn" class="primary" hidden></button></div>
+<div id="gate" class="gate card" role="dialog" aria-live="polite"><div id="gateInfo" hidden></div><p id="gateText">正在载入全乱揭棋…</p><button id="gateBtn" class="primary" hidden></button></div>
 
 <div id="fallback" class="fallback" hidden>当前浏览器不支持 3D，请使用较新版本的浏览器。</div>
 <script src="https://hb.lafi.sh/sdk/v1.js"></script>

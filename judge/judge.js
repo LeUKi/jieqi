@@ -23,14 +23,15 @@ export const params = [
   { key: "cap", label: "每人最多拿", hint: "不填就是奖池的 1/30；底价、加成、盲盒加在一起算", type: "money", min: 1, required: false },
   { key: "bonus", label: "加成系数", hint: "连胜、吃车马炮、悬赏的加成；0 就是没有加成", type: "integer", min: 0, max: 3, default: 1 },
   {
-    key: "top",
-    label: "电脑最强到",
+    key: "level",
+    label: "电脑难度",
     type: "choice",
-    default: "3",
+    default: "2",
     when: { param: "bot", is: true },
     options: [
-      { value: "2", label: "2 级", hint: "多数人能赢满" },
-      { value: "3", label: "3 级", hint: "要认真下" },
+      { value: "1", label: "1 级", hint: "随手走也常能赢" },
+      { value: "2", label: "2 级", hint: "要想一想" },
+      { value: "3", label: "3 级", hint: "下过棋的人也要认真下" },
     ],
   },
   {
@@ -43,17 +44,6 @@ export const params = [
       { value: "20", label: "20 秒" },
       { value: "30", label: "30 秒" },
       { value: "60", label: "60 秒" },
-    ],
-  },
-  {
-    key: "advice",
-    label: "观战者能提建议",
-    type: "choice",
-    default: "all",
-    options: [
-      { value: "all", label: "都能" },
-      { value: "pve", label: "只在和电脑下的桌" },
-      { value: "none", label: "不能", hint: "没有建议，也就没有盲盒" },
     ],
   },
 ];
@@ -91,7 +81,8 @@ export function explain(params, hb) {
   const fmt = (v) => money(hb, v);
   const first = baseFor(cap, params.wins, 1), last = baseFor(cap, params.wins, params.wins);
   const per = ({ "20": 64, "30": 56, "60": 44 }[params.limit] ?? 56) * params.tables / 8;
-  const who = params.bot === false ? "只和真人下" : params.botOnly ? "只和电脑下" : "坐下的人可以选等真人或和电脑下";
+  const lv = `电脑 ${params.level ?? "2"} 级`;
+  const who = params.bot === false ? "只和真人下" : params.botOnly ? `只和电脑下，${lv}` : `坐下的人可以选等真人或和电脑下，${lv}`;
   const summary = [
     `每人最多拿 ${fmt(cap)}。第 1 胜 ${fmt(first)}，逐次增加，第 ${params.wins} 胜 ${fmt(last)}`,
     `${params.bonus ? `另有连胜、吃子、悬赏加成，每局最多 ${fmt(addCap(cap, params.bonus))}；` : ""}奖池发完即结束`,

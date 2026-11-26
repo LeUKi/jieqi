@@ -23,7 +23,7 @@ const linear = k => k;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const lerpAngle = (a, b, k) => { const d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; return a + d * k; };
 // 金额：服务给的都是最小单位（LDC 的 0.01 记成 1），按红包的最小单位写
-const NETCFG = { step: '0.01', unit: 'LDC', pay: { cap: 330, wins: 5, bonus: 1 }, advice: 'all', opponent: 'either', top: 3 };
+const NETCFG = { step: '0.01', unit: 'LDC', pay: { cap: 330, wins: 5, bonus: 1 }, opponent: 'either', level: 2 };
 const fmt = v => { const st = NETCFG.step, d = st.includes('.') ? st.split('.')[1].length : 0; return (v * Number(st)).toFixed(d); };
 const fmtS = fmt;
 const V3 = (x, y, z) => new T.Vector3(x, y, z);
@@ -972,6 +972,8 @@ function hallPts() { if (D.portrait) { const p = []; for (const x of [-8.4, 8.4]
 // 看一桌时只框棋盘和两边吃掉的子：棋盘尽量大，好点；对面的人露出半截就够
 function tablePts(t) {
   const p = [];
+  // 手机上收起界面时：按棋盘本身的宽度取景（两边吃掉的子那两列可以伸出屏幕），前后留出桌边的流光
+  if (FOLD.on) { for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.push(tw(t, sx * (BW / 2 + .015), BOARD_Y, sz * (TOP_D / 2 + .05))); return p; }
   // 棋盘、两边吃掉的子，还有桌面边缘（流光倒计时在那里，自己那条边不能落到画面外）
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.push(tw(t, sx * (BW / 2 + .02), BOARD_Y, sz * (BH / 2 + .02)), tw(t, sx * (CAP_X + .066 * CAP_S + .008), BOARD_Y + .03, sz * (BH / 2 - .02)), tw(t, sx * (TOP_W / 2 + .1), TABLE_Y - .06, sz * (TOP_D / 2 + .14)));
   return p;
@@ -1211,7 +1213,9 @@ function cancelAll() {
 canvasEl.addEventListener('contextmenu', e => e.preventDefault());
 // 手机上没有右键：拿起子（或者观战时选中一个子）的时候，底部那一行最前面出一个「放下」
 function syncPutDown() {
-  const el = $('props'), want = COARSE && view.mode === 'table' && (!!selected || !!spectSel);
+  // 收起界面时底下那一行不露出来（会盖住自己这边的子），「放下」改在左上角
+  const lifted = COARSE && view.mode === 'table' && (!!selected || !!spectSel), el = $('props'), want = lifted && !FOLD.on;
+  $('btnDrop').hidden = !(lifted && FOLD.on);
   let b = el.querySelector(':scope > .putdown');
   if (want && !b) {
     b = document.createElement('button'); b.className = 'putdown'; b.textContent = '放下';
@@ -1447,10 +1451,8 @@ function syncSeat(t, sd, sv, crowdIds) {
   if (!sv) { if (cur) { setFig(t, sd, null); offSeat(t, sd, cur, crowdIds); } return; }
   if (sv.kind === 'bot') {
     if (cur && cur.userData.kind === 'bot' && cur.userData.tier === sv.tier) return;
-    const up = cur && cur.userData.kind === 'bot' && sv.tier > cur.userData.tier;
     if (cur) offSeat(t, sd, cur, crowdIds);
     setFig(t, sd, placeBot(t, sd, sv.tier));
-    if (up && sv.tier >= NETCFG.top && shown(t)) feed(`${t.no} 号桌：对手换为最高级电脑`);
     return;
   }
   if (cur && cur.userData.pid === sv.id) { cur.userData.away = !!sv.away; if (cur.userData.state !== 'sit' && !cur.userData.moving) seatHop(t, sd, cur); return; }
@@ -1633,7 +1635,36 @@ function onMsg(m) {
 }
 
 // ---------- 进门：在红包页里、登录了、在领取范围里，点「进入大厅」才问身份（第一次会弹许可） ----------
+// 红包说明：发红包的人、对手、每步限时、奖励、加成、观战。进门时先看到（第一次进大厅以前），规则页最上面也有。
+// 进门前按红包页给的参数算（只用来显示）；连上服务以后 NETCFG 照服务的配置
+const HB = { info: null };
+function cfgFromHongbao(h) {
+  const p = h.params || {}, step = h.step || '0.01', total = Math.round(Number(h.pool || 0) / Number(step));
+  const int = (v, lo, hi, d) => (Number.isSafeInteger(v) && v >= lo && v <= hi ? v : d);
+  NETCFG.step = step; NETCFG.unit = h.points ? h.points.unit : h.unit;
+  NETCFG.pay = { cap: int(p.cap, 1, Math.max(1, total), Math.floor(total / 30)), wins: int(p.wins, 1, 10, 5), bonus: int(p.bonus, 0, 3, 1) };
+  NETCFG.tables = int(p.tables, 1, 8, 8);
+  NETCFG.opponent = typeof p.bot === 'boolean' ? (!p.bot ? 'human' : p.botOnly === true ? 'bot' : 'either') : p.opponent === 'bot' || p.opponent === 'human' ? p.opponent : 'either';
+  NETCFG.level = p.level === '1' ? 1 : p.level === '3' ? 3 : 2;
+  NETCFG.moveMs = { 20: 20000, 30: 30000, 60: 60000 }[p.limit] || (p.clock === 'standard' || p.clock === 'slow' ? 60000 : 30000);
+}
+function infoHTML() {
+  const h = HB.info, unit = ` ${NETCFG.unit}`, lv = `电脑 ${NETCFG.level || 2} 级`;
+  const opp = NETCFG.opponent === 'human' ? '只和真人下' : NETCFG.opponent === 'bot' ? `只和电脑下；${lv}` : `真人或电脑，坐下后自己选；${lv}`;
+  const rows = [['对手', opp], ['每步', `${Math.round((NETCFG.moveMs || 30000) / 1000)} 秒，超时就离开座位`],
+    ['奖励', `赢一局拿一份：第 1 胜 ${fmt(winCap(1))}，逐次增加，第 ${LEVELS()} 胜 ${fmt(winCap(LEVELS()))}${unit}；每人最多 ${fmt(PER_HEAD())}${unit}`]];
+  if (NETCFG.pay.bonus) rows.push(['加成', '连胜、吃车马炮、悬赏，赢了才发']);
+  rows.push(['观战', '可以给棋手提建议，被采用得盲盒']);
+  const who = h && h.sender, av = who && who.avatar ? `<img src="${esc(who.avatar)}" alt="">` : `<span>${esc(((who && who.name) || '红')[0])}</span>`;
+  const head = who ? `<div class="hbwho"><i class="av">${av}</i><div><b>${esc(who.name)} 发的红包</b><small>全乱揭棋 · ${NETCFG.tables || 8} 张棋桌</small></div></div>` : '';
+  return `<div class="hbinfo">${head}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
+}
 function gate(text, btn, onBtn) {
+  // 第一次进大厅以前，门口一直摆着红包说明
+  const info = $('gateInfo'), showInfo = !!HB.info && !NET.greeted;
+  info.hidden = !showInfo; if (showInfo) { const html = infoHTML(); if (info._html !== html) { info.innerHTML = html; info._html = html; } }
+  $('gate').classList.toggle('withinfo', showInfo);
+  $('gateText').hidden = !text;
   $('gateText').textContent = text; const b = $('gateBtn'); b.hidden = !btn;
   if (btn) { b.textContent = btn; b.onclick = () => { b.disabled = true; setTimeout(() => (b.disabled = false), 1500); onBtn(); }; }
   showEl($('gate'), POSE.drop);
@@ -1642,11 +1673,12 @@ const ungate = () => hideEl($('gate'), POSE.drop);
 async function startHb() {
   if (!window.hb) { gate('请在红包页里打开全乱揭棋'); return; }
   gate('正在接上红包页…');
-  await hb.ready();
+  const r = await hb.ready();
+  HB.info = r.hongbao; cfgFromHongbao(r.hongbao);
   const m = await hb.me();
   if (!m.signedIn) { gate('登录后进入全乱揭棋', '登录', () => hb.login()); if (!NET.meHooked) { NET.meHooked = true; hb.on('me', x => { if (x.signedIn && !NET.wanted) startHb(); }); } return; }
   if (m.open === false && m.why === 'not_in_scope') { gate('你不在这个红包的领取范围内'); return; }
-  gate('进入全乱揭棋大厅，可以下棋、观战，也可以给棋手提建议', '进入大厅', () => connect());
+  gate(HB.info ? '' : '进入全乱揭棋大厅，可以下棋、观战，也可以给棋手提建议', '进入大厅', () => connect());
 }
 async function identify(nonce) {
   const id = await hb.identity({ nonce });
@@ -1905,8 +1937,36 @@ function pickSheet() {
 }
 // 棋盘能用的那块屏幕：顶栏以下；手机上到停靠条为止，横屏时到右边那一条和远近档位的左边为止。
 // 手机上看一桌时棋盘贴着底下放，远近档位在上面那块空地的右边，不让宽度；全厅时让出档位那一条
+// ---------- 手机上收起界面：棋盘最大一档时，顶栏、远近、悬赏、建议那一行、对局卡都滑出屏幕，把地方让给棋盘 ----------
+// 进这一档 3 秒后自动收起；右上角的按钮点一下展开，之后 5 秒没有触碰再收起（这 5 秒里点哪都重新计时）；收起时点棋盘走子不会展开。
+// 画面上有要点的东西（抢座、坐下接着下、和电脑下、确认框、离座询问、规则、抽屉、表情、引导、门口）时一直展开。
+// 收起时还留着：棋盘、桌边的流光、将军的提示、左上角的动态、右上角的按钮（有建议时带个数）；拿起子时左上角出「放下」
+const FOLD = { on: false, at: 0, was: false, first: false };
+const foldEligible = () => D.W < 720 && view.mode === 'table' && !!view.table && zoomLv === 0;
+const foldBlocked = () => !!grabbing || $('shActions').children.length > 0 || isShown($('confirmPop')) || isShown($('leaveAsk')) || isShown($('rules')) || !!drawer || isShown($('emoPick')) || !!guide || isShown($('gate'));
+function setFolded(on) {
+  if (FOLD.on === on) return; FOLD.on = on;
+  document.body.classList.toggle('folded', on); $('btnUnfold').hidden = !on; syncPutDown();
+  computeFree(); if (view.mode === 'table') aimTable();
+}
+function stepFold() {
+  const now = performance.now(), ok = foldEligible();
+  $('btnFold').hidden = !ok;
+  if (!ok) { FOLD.was = false; FOLD.at = 0; setFolded(false); return; }
+  if (!FOLD.was) { FOLD.was = true; FOLD.first = true; FOLD.at = now + 3000; }
+  if (foldBlocked()) { setFolded(false); FOLD.at = 0; return; }
+  if (!FOLD.on && !FOLD.at) FOLD.at = now + (FOLD.first ? 3000 : 5000);
+  if (!FOLD.on && now >= FOLD.at) { setFolded(true); FOLD.at = 0; FOLD.first = false; }
+  const n = FOLD.on ? propsOf(view.table).length : 0, bd = $('unfoldN'); bd.hidden = !n; if (n) bd.textContent = String(n);
+}
+addEventListener('pointerdown', () => { if (!FOLD.on && FOLD.at) FOLD.at = performance.now() + 5000; }, true);
+$('btnUnfold').addEventListener('click', () => { setFolded(false); FOLD.at = performance.now() + 5000; });
+$('btnDrop').addEventListener('click', () => { cancelAll(); syncPutDown(); });
+$('btnFold').addEventListener('click', () => { setFolded(true); FOLD.at = 0; });
 function computeFree() {
   const W = D.W, H = D.H, tm = view.mode === 'table', zl = $('zoomBar').getBoundingClientRect().left;
+  // 收起界面：整块屏幕给棋盘，上面让出右上角的按钮
+  if (FOLD.on && tm) { Object.assign(free, { x: 0, y: 56, w: W, h: H - 64 }); return; }
   let top = $('top').getBoundingClientRect().bottom + (tm ? 4 : (W < 720 ? 34 : 0) + 6);
   if (tm && W < 720 && isShown($('bty'))) top = Math.max(top, $('bty').getBoundingClientRect().bottom + 4);
   let x = 0, w = W, h = H - top;
@@ -1965,15 +2025,15 @@ function renderLog() {
   const el = $('shLog'); el.innerHTML = rows.length || tail.length ? rows.slice(-70).join('') + tail.join('') : '<li class="empty">本局还没有走子。</li>'; el.scrollTop = el.scrollHeight;
   $('btnResign').hidden = !(t === myTable && t.view && t.view.pos && !t.view.result);
   const muted = t === myTable && t.view && t.view.muted && t.view.muted[mySide === 'r' ? 0 : 1];
-  $('btnMute').hidden = !(t === myTable && NETCFG.advice !== 'none'); $('btnMute').textContent = muted ? '开启观战建议' : '关闭观战建议'; $('btnMute').dataset.on = muted ? '' : '1';
+  $('btnMute').hidden = t !== myTable; $('btnMute').textContent = muted ? '开启观战建议' : '关闭观战建议'; $('btnMute').dataset.on = muted ? '' : '1';
 }
 // 别的桌的消息：动态里不弹，记录里不放
 const aboutTable = (text, t) => { const no = /^(\d+) 号桌/.exec(text); return !no || +no[1] === t.no; };
 let sheetKey = '', sheetH = 0;
-const RULE_PAY = () => `<b>奖励</b>：每局获胜可得一次奖励，金额在开局前确定：第 1 胜 ${fmt(winCap(1))}，逐次增加，第 ${LEVELS()} 胜 ${fmt(winCap(LEVELS()))}。${NETCFG.pay.bonus ? '另有加成：连胜、吃掉对方的车马炮、完成悬赏，均在本局获胜后发放。' : ''}个人上限 ${fmt(PER_HEAD())}。获胜次数越多，电脑越强。失败或和棋不扣除奖励。奖池发完即结束。`;
+const RULE_PAY = () => `<b>奖励</b>：每局获胜可得一次奖励，金额在开局前确定：第 1 胜 ${fmt(winCap(1))}，逐次增加，第 ${LEVELS()} 胜 ${fmt(winCap(LEVELS()))}。${NETCFG.pay.bonus ? '另有加成：连胜、吃掉对方的车马炮、完成悬赏，均在本局获胜后发放。' : ''}个人上限 ${fmt(PER_HEAD())}。失败或和棋不扣除奖励。奖池发完即结束。`;
 const RULE_GRAB = '<b>抢座</b>：一局结束后座位空出时，桌边的观战者均可抢座，先点者入座。';
-const RULE_ADV = () => (NETCFG.advice === 'none' ? RULE_GRAB : `<b>观战</b>：没有座位时可在桌边观战，给轮到的一方提建议${NETCFG.advice === 'pve' ? '（仅限与电脑对弈的棋桌）' : ''}：点选棋子和落点，就是建议他这一步这样走；认同别人的建议，点那张卡片上的「同意」。棋手采用了你的建议，你获得 1 个盲盒，记在该棋手名下；该棋手本局获胜后开启，可能获得奖励，也可能未中奖，越接近终局中奖概率越高。须留在本桌直到本局结束，中途离开则盲盒作废。<button class="guidebtn" id="btnGuide">看一遍怎么提建议</button><br>${RULE_GRAB}`);
-const RULE_MORE = () => { const u = UNIT(), v = n => fmt(Math.floor(n * u)); return `<details><summary>详细规则</summary>${NETCFG.pay.bonus ? `<p><b>悬赏</b>：每局开始时抽取 3 条悬赏，先完成的一方获得，该方本局获胜后发放；电脑完成的悬赏作废。完成一条后补充一条新的。★ ${v(3)}，★★ ${v(6)}，★★★ ${v(10)}，★★★★ ${v(20)}。</p><p><b>加成</b>：连胜从第 2 局起每局 +${v(2)}，最多 +${v(8)}；失败或对局未结束即离座，连胜中断。每吃掉对方一个车、马、炮 +${v(1)}。每局加成上限 ${v(ADD_MAX)}。</p>` : ''}${NETCFG.advice === 'none' ? '' : '<p><b>盲盒</b>：中奖概率开局约 30%，越接近终局越高，最高 90%；吃子的着法略高，绝杀的着法必中。一局所有盲盒合计最多为该局获胜奖励的 30%，中奖者按盲盒大小分配；随机数由本局公开的洗牌种子计算，对局结束后可复核。离开本桌、离开页面超过 1 分钟、最后 5 步没有提建议，盲盒作废，作废部分留在奖池。</p>'}<p><b>对局保障</b>：每局开始时，先从奖池中预留双方本局可得的最高金额；余额不足时不能开始新的一局。</p><p><b>每步限时</b>：每步 ${Math.round((NETCFG.moveMs || 30000) / 1000)} 秒，超时就离开座位。对局中有人离开座位，这局暂停：桌边的人坐下就接着下，刚离开的人也能坐回去${NETCFG.opponent === 'either' ? '，剩下的一方也可以改成和电脑下' : ''}。双方都离开了，本局不计胜负。</p><p><b>收场</b>：临近截止时不再开新局，截止时未下完的对局不计胜负。截止前未领取的奖励由红包站统一发放。</p></details>`; };
+const RULE_ADV = () => `<b>观战</b>：没有座位时可在桌边观战，给轮到的一方提建议：点选棋子和落点，就是建议他这一步这样走；认同别人的建议，点那张卡片上的「同意」。棋手采用了你的建议，你获得 1 个盲盒，记在该棋手名下；该棋手本局获胜后开启，可能获得奖励，也可能未中奖，越接近终局中奖概率越高。须留在本桌直到本局结束，中途离开则盲盒作废。<button class="guidebtn" id="btnGuide">看一遍怎么提建议</button><br>${RULE_GRAB}`;
+const RULE_MORE = () => { const u = UNIT(), v = n => fmt(Math.floor(n * u)); return `<details><summary>详细规则</summary>${NETCFG.pay.bonus ? `<p><b>悬赏</b>：每局开始时抽取 3 条悬赏，先完成的一方获得，该方本局获胜后发放；电脑完成的悬赏作废。完成一条后补充一条新的。★ ${v(3)}，★★ ${v(6)}，★★★ ${v(10)}，★★★★ ${v(20)}。</p><p><b>加成</b>：连胜从第 2 局起每局 +${v(2)}，最多 +${v(8)}；失败或对局未结束即离座，连胜中断。每吃掉对方一个车、马、炮 +${v(1)}。每局加成上限 ${v(ADD_MAX)}。</p>` : ''}'<p><b>盲盒</b>：中奖概率开局约 30%，越接近终局越高，最高 90%；吃子的着法略高，绝杀的着法必中。一局所有盲盒合计最多为该局获胜奖励的 30%，中奖者按盲盒大小分配；随机数由本局公开的洗牌种子计算，对局结束后可复核。离开本桌、离开页面超过 1 分钟、最后 5 步没有提建议，盲盒作废，作废部分留在奖池。</p>'<p><b>对局保障</b>：每局开始时，先从奖池中预留双方本局可得的最高金额；余额不足时不能开始新的一局。</p><p><b>每步限时</b>：每步 ${Math.round((NETCFG.moveMs || 30000) / 1000)} 秒，超时就离开座位。对局中有人离开座位，这局暂停：桌边的人坐下就接着下，刚离开的人也能坐回去${NETCFG.opponent === 'either' ? '，剩下的一方也可以改成和电脑下' : ''}。双方都离开了，本局不计胜负。</p><p><b>收场</b>：临近截止时不再开新局，截止时未下完的对局不计胜负。截止前未领取的奖励由红包站统一发放。</p></details>`; };
 const RULE_JQ = '<b>全乱揭棋</b>：除将、帅外的 30 个棋子红黑混合，背面朝上随机摆放。暗子由所在半边的一方走，第一步按所在位置的棋子走法，走后翻开；翻开为哪方的棋子，就归哪方。双方都可以吃任何暗子，吃掉时翻开，是自己的棋子也照样拿掉。吃掉对方的将（帅）即获胜。';
 // 停靠条的内容：状态一行，主按钮，方案为空时的提示，⋯ 里的说明和演示
 const BOX_SVG = '<svg width="15" height="15" viewBox="0 0 56 56" aria-hidden="true"><rect x="8" y="22" width="40" height="29" rx="5" fill="#c8372d"/><rect x="4" y="12" width="48" height="13" rx="4" fill="#e04a3e"/><rect x="4" y="22" width="48" height="3" fill="#f2c14e"/></svg>';
@@ -1985,7 +2045,7 @@ function sheetState(t) {
   const how = RULE_ADV() + '<br>' + RULE_PAY() + '<br>' + RULE_JQ + RULE_MORE(), grabs = v.grabs && v.grabs.length;
   if (t === myTable) {
     const opp = figOf(t, other(mySide)), run = running(t), bot = NETCFG.opponent === 'either' ? [['bot', '和电脑下', 'primary']] : [];
-    const myHow = RULE_JQ + '<br>' + RULE_PAY() + RULE_MORE(), adv = NETCFG.advice === 'none' ? '' : '观战者的建议显示在这里';
+    const myHow = RULE_JQ + '<br>' + RULE_PAY() + RULE_MORE(), adv = '观战者的建议显示在这里';
     // 对局中对方离开了：这局暂停，等人坐下接着下，也可以叫电脑
     if (vacantOf(t)) return { title, st: { text: '对方离开了座位，这局暂停', sub: NETCFG.opponent === 'either' ? '有人坐下就接着下，也可以和电脑下' : '有人坐下就接着下' }, actions: bot, hint: '', how: myHow };
     // 开局前对面空着：一直等真人；有电脑的红包随时可以改成和电脑下
@@ -2006,7 +2066,7 @@ function sheetState(t) {
   if (!running(t) || grabs) { const g = grabs && v.grabs[0]; return { title, st: { text: '换人中', sub: g ? `${sideName(g.side ? 'b' : 'r')}座位空缺，观战者可抢座` : '本局已结束，观战者可抢座', boxes }, actions: [], hint: '', how }; }
   const turnFig = figOf(t, t.turn), botTurn = !!turnFig && turnFig.userData.kind === 'bot';
   const vs = `${red} vs ${black}`, turnTxt = botTurn ? '电脑思考中' : `轮到 ${t.turn === 'r' ? red : black}`;
-  const hint = NETCFG.advice === 'none' ? '' : botTurn ? `电脑思考中，轮到${sideName(other(t.turn))}后可以提建议` : v.adviceOpen ? `轮到${sideName(t.turn)}。点选棋子和落点，就是建议这一步这样走。` : NETCFG.advice === 'pve' ? '本红包只在与电脑对弈的棋桌开启观战推荐' : '';
+  const hint = botTurn ? `电脑思考中，轮到${sideName(other(t.turn))}后可以提建议` : v.adviceOpen ? `轮到${sideName(t.turn)}。点选棋子和落点，就是建议这一步这样走。` : '';
   return { title, st: { text: vs, sub: turnTxt, boxes }, duel: duelOf(t), actions: [], hint, how };
 }
 // 两边各一块：转到哪边看，左右就跟着换（横着看时红方在左，左边那块就是红方）；轮到的一方写这一步还剩几秒
@@ -2205,7 +2265,7 @@ function renderRules() {
   const y = NET.you, notes = NET.notes || [];
   const role = !y ? '' : y.role === 'sender' ? '你是发红包的人，可以下棋和观战，不拿奖励、不得盲盒。' : y.claimed ? '已领取，之后获胜和盲盒不再发放奖励。' : y.full ? '已达个人上限，之后获胜不再发放。' : '';
   const mine = !y ? '' : `<div class="mine"><p><b>我的奖励</b>：已获胜 ${y.wins} 次，已获得 ${fmt(y.got)}。${role}</p>${y.got > 0 && !y.claimed ? '<button id="btnClaim">现在领取</button>' : ''}</div>`;
-  const html = notes.map(n => `<p class="note">${esc(n)}</p>`).join('') + mine + (view.mode === 'table' && view.table ? sheetState(view.table).how : HALL_HOW());
+  const html = infoHTML() + notes.map(n => `<p class="note">${esc(n)}</p>`).join('') + mine + (view.mode === 'table' && view.table ? sheetState(view.table).how : HALL_HOW());
   // 文字真的变了才重写；重写时「详细规则」这类折叠的保持原来的展开、收起
   const el = $('rulesHow'); if (el._html === html) return; el._html = html;
   const open = [...el.querySelectorAll('details')].map(d => d.open);
@@ -2277,7 +2337,7 @@ function renderAmt(force) {
 }
 function setAmt(sd) { if (sd) openDrawer('amt', sd); else if (drawer && drawer.kind === 'amt') closeDrawer(); }
 function hudTick() {
-  syncPutDown();
+  syncPutDown(); stepFold();
   $('poolNow').textContent = fmt(pool); renderBounty();
   if (drawer && (view.mode !== 'table' || view.table !== drawer.t || (drawer.kind === 'amt' && !renderAmt()))) closeDrawer();
   if (poolLabel) setLabel(poolLabel, `奖池 ${fmt(pool)}`, 'normal');
