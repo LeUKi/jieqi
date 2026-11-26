@@ -96,7 +96,7 @@ const std = (c, o) => new T.MeshStandardMaterial(Object.assign({ color: new T.Co
 // 橡皮泥：平滑着色、略带暖的白、哑光
 const clay = o => std('#f4f1ea', Object.assign({ flatShading: false, roughness: .78 }, o || {}));
 const M = {
-  white: std('#f3f2ef'), off: std('#e7e6e2'), table: std('#fbfaf6'), leg: std('#d2cec6'), edge: std('#bdb7ac'),
+  white: std('#f3f2ef'), off: std('#e7e6e2'), table: std('#29323b'), leg: std('#d2cec6'), edge: std('#2b353f'), tableLeg: std('#34404b'), boardSide: std('#b5b0a5'),
   floor: std('#8b929b', { flatShading: false }), hall: std('#939aa3', { flatShading: false }),
   dark: std('#3b3f45'), mid: std('#a3a9b1'), pieceSide: std('#e9e8e3'),
   amber: new T.MeshBasicMaterial({ color: COL.amber }),
@@ -142,18 +142,19 @@ const S = .15, BW = 1.36, BH = 1.52, BOARD_Y = .745, PIECE_Y = .767, MARK_Y = .7
 // 定价（设计稿 3.13，和服务的 pricing.ts 一样）：金额都是最小单位。每人最多、几胜有奖、加成系数由发红包的人定，服务在 hello 里给
 const LEVELS = () => NETCFG.pay.wins, PER_HEAD = () => NETCFG.pay.cap, UNIT = () => (NETCFG.pay.cap / 100) * NETCFG.pay.bonus, ADD_MAX = 20, TIER_PTS = [0, 3, 6, 10, 20];
 const winCap = n => Math.floor((PER_HEAD() * n) / ((LEVELS() * (LEVELS() + 1)) / 2));
+// 青石配色（作者 2026-11-26 选的 C）。灯光把朝上的面提亮约 1.45 倍（实测），贴图和台面按这个压暗，画出来才是样稿的米灰 #e9e6de、青灰线 #5d6670、台面 #3e4b58
 function boardTexture(dim) {
   const W = 544, H = 608, px = W / BW, sp = S * px, ox = (BW - 8 * S) / 2 * px, oy = (BH - 9 * S) / 2 * px;
   const [c, x] = mkCanvas(W, H);
-  x.fillStyle = dim ? '#dcdfe3' : '#fbfaf7'; x.fillRect(0, 0, W, H);
-  x.strokeStyle = dim ? '#959ba2' : '#7f858c'; x.lineCap = 'round';
+  x.fillStyle = dim ? '#95948f' : '#a2a19e'; x.fillRect(0, 0, W, H);
+  x.strokeStyle = dim ? '#61666c' : '#41474e'; x.lineCap = 'round';
   const Ln = (a, b, cc, d) => { x.beginPath(); x.moveTo(a, b); x.lineTo(cc, d); x.stroke(); };
   x.lineWidth = 5; x.strokeRect(ox - 14, oy - 14, 8 * sp + 28, 9 * sp + 28);
   x.lineWidth = 2.4;
   for (let r = 0; r < 10; r++) Ln(ox, oy + r * sp, ox + 8 * sp, oy + r * sp);
   for (let f = 0; f < 9; f++) { if (f === 0 || f === 8) Ln(ox + f * sp, oy, ox + f * sp, oy + 9 * sp); else { Ln(ox + f * sp, oy, ox + f * sp, oy + 4 * sp); Ln(ox + f * sp, oy + 5 * sp, ox + f * sp, oy + 9 * sp); } }
   [[3, 0, 5, 2], [5, 0, 3, 2], [3, 7, 5, 9], [5, 7, 3, 9]].forEach(([a, b, cc, d]) => Ln(ox + a * sp, oy + b * sp, ox + cc * sp, oy + d * sp));
-  x.fillStyle = dim ? '#a9aeb4' : '#a7acb3'; x.font = `700 ${Math.round(sp * .5)}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = dim ? '#6e7377' : '#61666c'; x.font = `700 ${Math.round(sp * .5)}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
   x.fillText('楚 河', ox + 2 * sp, oy + 4.5 * sp); x.fillText('汉 界', ox + 6 * sp, oy + 4.5 * sp);
   return tex(c);
 }
@@ -648,11 +649,12 @@ function makeTable(t) {
   const g = new T.Group(); g.position.set(t.x, 0, t.z); g.rotation.y = TURN;
   // 桌面只比棋盘宽出两边各一列吃掉的子，前后留一道边
   const top = new T.Mesh(new T.BoxGeometry(TOP_W, .07, TOP_D), [M.edge, M.edge, M.table, M.edge, M.edge, M.edge]); top.position.y = .695;
-  const apron = new T.Mesh(new T.BoxGeometry(TOP_W - .2, .1, TOP_D - .2), M.leg); apron.position.y = .61;
+  const apron = new T.Mesh(new T.BoxGeometry(TOP_W - .2, .1, TOP_D - .2), M.tableLeg); apron.position.y = .61;
   g.add(top, apron);
-  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => { const l = new T.Mesh(new T.BoxGeometry(.09, .6, .09), M.leg); l.position.set(a * (TOP_W / 2 - .12), .3, b * (TOP_D / 2 - .12)); g.add(l); });
-  t.boardMat = new T.MeshStandardMaterial({ map: t.mode === 'empty' ? boardTexDim : boardTex, roughness: .85 });
-  const board = new T.Mesh(new T.BoxGeometry(BW, .016, BH), [M.table, M.table, t.boardMat, M.table, M.table, M.table]); board.position.y = BOARD_Y - .008;
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => { const l = new T.Mesh(new T.BoxGeometry(.09, .6, .09), M.tableLeg); l.position.set(a * (TOP_W / 2 - .12), .3, b * (TOP_D / 2 - .12)); g.add(l); });
+  // 棋盘不要高光：俯视时太阳的反光会把米灰的棋盘照成一片白
+  t.boardMat = new T.MeshLambertMaterial({ map: t.mode === 'empty' ? boardTexDim : boardTex });
+  const board = new T.Mesh(new T.BoxGeometry(BW, .016, BH), [M.boardSide, M.boardSide, t.boardMat, M.boardSide, M.boardSide, M.boardSide]); board.position.y = BOARD_Y - .008;
   g.add(board);
   t.stoolR = new T.Mesh(G.stool, M.leg); t.stoolR.position.set(0, .21, SEAT_Z);
   t.stoolB = new T.Mesh(G.stool, M.leg); t.stoolB.position.set(0, .21, -SEAT_Z);
@@ -1213,9 +1215,7 @@ function cancelAll() {
 canvasEl.addEventListener('contextmenu', e => e.preventDefault());
 // 手机上没有右键：拿起子（或者观战时选中一个子）的时候，底部那一行最前面出一个「放下」
 function syncPutDown() {
-  // 收起界面时底下那一行不露出来（会盖住自己这边的子），「放下」改在左上角
-  const lifted = COARSE && view.mode === 'table' && (!!selected || !!spectSel), el = $('props'), want = lifted && !FOLD.on;
-  $('btnDrop').hidden = !(lifted && FOLD.on);
+  const el = $('props'), want = COARSE && view.mode === 'table' && (!!selected || !!spectSel);
   let b = el.querySelector(':scope > .putdown');
   if (want && !b) {
     b = document.createElement('button'); b.className = 'putdown'; b.textContent = '放下';
@@ -1929,7 +1929,7 @@ function setMode(mode) {
 let sheetMode = 'bottom', lastFit = null;
 function applySheet(m) { sheetMode = m; $('sheet').classList.toggle('side', m === 'side'); document.body.classList.toggle('sided', m === 'side'); const fd = $('feed'), home = m === 'side' ? $('sheet') : document.body; if (fd.parentNode !== home) home.insertBefore(fd, m === 'side' ? null : $('sheet')); }
 function pickSheet() {
-  if (view.mode !== 'table' || !view.table || D.W < 720) { applySheet('bottom'); computeFree(); return; }
+  if (view.mode !== 'table' || !view.table || D.W < 720 || FOLD.on) { applySheet('bottom'); computeFree(); return; }
   const t = view.table, ln = lensOf('table'), pts = tablePts(t);
   const tryM = m => { applySheet(m); computeFree(); return fitD(pts, t.x, t.z, SIDE_VIEW + TURN, 6, ln); };
   // 差不多大时用底下那种；右上那种要让棋盘大出一截才值得
@@ -1939,35 +1939,61 @@ function pickSheet() {
 // 棋盘能用的那块屏幕：顶栏以下；手机上到停靠条为止，横屏时到右边那一条和远近档位的左边为止。
 // 手机上看一桌时棋盘贴着底下放，远近档位在上面那块空地的右边，不让宽度；全厅时让出档位那一条
 // ---------- 收起界面：棋盘最大一档时，顶栏、远近、悬赏、建议那一行、对局卡都收起来，把地方让给棋盘（手机、电脑都一样） ----------
-// 进这一档 3 秒后自动收起；右上角的按钮点一下展开，之后 5 秒没有触碰再收起（这 5 秒里点哪都重新计时）；收起时点棋盘走子不会展开。
+// 进这一档 3 秒后自动收起；右上角的按钮点一下展开，之后 5 秒没碰上下的组件就再收起（点棋盘走子不算，不推迟）；
+// 顶栏里收起按钮外面一圈倒计时，一圈变短走完就收起。
 // 画面上有要点的东西（抢座、坐下接着下、和电脑下、确认框、离座询问、规则、抽屉、表情、引导、门口）时一直展开。
-// 收起时还留着：棋盘、桌边的流光、将军的提示、左上角的动态、右上角的按钮（有建议时带个数）；拿起子时左上角出「放下」
-const FOLD = { on: false, at: 0, was: false, first: false };
+// 收起时还留着下棋常用的：建议卡片那一行（采用、同意、放下）、一行状态（轮到谁、还剩几秒、悬赏几条）、表情按钮，
+// 还有棋盘上的流光、光、将军的弧线和提示、左上角的动态、右上角的展开按钮。收起的是顶栏、远近转向、悬赏卡、对局卡。
+const FOLD = { on: false, at: 0, from: 0, was: false, first: false };
+const foldIn = ms => { FOLD.from = performance.now(); FOLD.at = FOLD.from + ms; };
 const foldEligible = () => view.mode === 'table' && !!view.table && zoomLv === 0;
 const foldBlocked = () => !!grabbing || $('shActions').children.length > 0 || isShown($('confirmPop')) || isShown($('leaveAsk')) || isShown($('rules')) || !!drawer || isShown($('emoPick')) || !!guide || isShown($('gate'));
 function setFolded(on) {
   if (FOLD.on === on) return; FOLD.on = on;
-  document.body.classList.toggle('folded', on); $('btnUnfold').hidden = !on; syncPutDown();
-  computeFree(); if (view.mode === 'table') aimTable();
+  document.body.classList.toggle('folded', on); $('btnUnfold').hidden = !on;
+  if (view.mode === 'table') { pickSheet(); aimTable(); } else computeFree();
 }
 function stepFold() {
   const now = performance.now(), ok = foldEligible();
   $('btnFold').hidden = !ok;
   if (!ok) { FOLD.was = false; FOLD.at = 0; setFolded(false); return; }
-  if (!FOLD.was) { FOLD.was = true; FOLD.first = true; FOLD.at = now + 3000; }
+  if (!FOLD.was) { FOLD.was = true; FOLD.first = true; foldIn(3000); }
   if (foldBlocked()) { setFolded(false); FOLD.at = 0; return; }
-  if (!FOLD.on && !FOLD.at) FOLD.at = now + (FOLD.first ? 3000 : 5000);
+  if (!FOLD.on && !FOLD.at) foldIn(FOLD.first ? 3000 : 5000);
   if (!FOLD.on && now >= FOLD.at) { setFolded(true); FOLD.at = 0; FOLD.first = false; }
-  const n = FOLD.on ? propsOf(view.table).length : 0, bd = $('unfoldN'); bd.hidden = !n; if (n) bd.textContent = String(n);
+  renderFoldStat();
 }
-addEventListener('pointerdown', () => { if (!FOLD.on && FOLD.at) FOLD.at = performance.now() + 5000; }, true);
-$('btnUnfold').addEventListener('click', () => { setFolded(false); FOLD.at = performance.now() + 5000; });
-$('btnDrop').addEventListener('click', () => { cancelAll(); syncPutDown(); });
+// 点上下的组件才推迟收起；点棋盘走子不算
+addEventListener('pointerdown', e => { if (!FOLD.on && FOLD.at && e.target !== canvasEl) foldIn(5000); }, true);
+$('btnUnfold').addEventListener('click', () => { setFolded(false); foldIn(5000); });
 $('btnFold').addEventListener('click', () => { setFolded(true); FOLD.at = 0; });
+$('foldStat').addEventListener('click', e => { if (e.target.closest('.fbty')) { setFolded(false); foldIn(5000); } });
+// 收起按钮外面那一圈：还剩多久收起
+function stepFoldRing(now) {
+  const c = $('foldRing'); if (!c) return;
+  const k = !FOLD.on && FOLD.at ? clamp((FOLD.at - now) / Math.max(1, FOLD.at - FOLD.from), 0, 1) : 0;
+  c.style.opacity = k > 0 ? '1' : '0'; c.style.strokeDashoffset = String(100 - 100 * k);
+}
+// 收起时底部那一行状态：轮到谁、还剩几秒；悬赏几条（点它展开看）
+function renderFoldStat() {
+  const el = $('foldStat'), t = view.table; if (!FOLD.on || !t) return;
+  let text = '', urgent = false;
+  if (!running(t)) text = t.view && t.view.result ? '本局已结束' : '等待开局';
+  else {
+    const f = figOf(t, t.turn), bot = !!f && f.userData.kind === 'bot', left = t.moveLeft != null ? Math.max(0, Math.ceil((t.moveLeft - (performance.now() - t.moveAt)) / 1000)) : null;
+    const mine = t === myTable && t.turn === mySide;
+    text = (mine ? '轮到你' : bot ? '电脑思考中' : `${sideName(t.turn)} ${f ? nameOf(f) : ''} 思考中`) + (left != null && !bot ? ` · ${left} 秒` : '');
+    urgent = mine && left != null && left <= 5;
+  }
+  const n = t.view && t.view.bounties ? t.view.bounties.open.length : 0;
+  const html = `<span>${esc(text)}</span>${n ? `<button class="fbty">悬赏 ${n}</button>` : ''}`;
+  if (el._html !== html) { el.innerHTML = html; el._html = html; }
+  el.classList.toggle('urgent', urgent);
+}
 function computeFree() {
   const W = D.W, H = D.H, tm = view.mode === 'table', zl = $('zoomBar').getBoundingClientRect().left;
-  // 收起界面：整块屏幕给棋盘，上面让出右上角的按钮
-  if (FOLD.on && tm) { Object.assign(free, { x: 0, y: 56, w: W, h: H - 64 }); return; }
+  // 收起界面：上面让出右上角的按钮，下面留出状态和建议卡片那两行（有没有建议都留着，棋盘不跟着跳）
+  if (FOLD.on && tm) { Object.assign(free, { x: 0, y: 56, w: W, h: H - 56 - 150 }); return; }
   let top = $('top').getBoundingClientRect().bottom + (tm ? 4 : (W < 720 ? 34 : 0) + 6);
   if (tm && W < 720 && isShown($('bty'))) top = Math.max(top, $('bty').getBoundingClientRect().bottom + 4);
   let x = 0, w = W, h = H - top;
@@ -2338,7 +2364,7 @@ function renderAmt(force) {
 }
 function setAmt(sd) { if (sd) openDrawer('amt', sd); else if (drawer && drawer.kind === 'amt') closeDrawer(); }
 function hudTick() {
-  syncPutDown(); stepFold();
+  syncPutDown(); stepFold(); placeCheckTip();
   $('poolNow').textContent = fmt(pool); renderBounty();
   if (drawer && (view.mode !== 'table' || view.table !== drawer.t || (drawer.kind === 'amt' && !renderAmt()))) closeDrawer();
   if (poolLabel) setLabel(poolLabel, `奖池 ${fmt(pool)}`, 'normal');
@@ -2478,12 +2504,12 @@ function tipVote(btn) {
 }
 
 // ---------- 棋子的状态（试玩反馈：轮到你时看得出哪些子能走） ----------
-// 轮到你：能走的子底下一圈蓝光慢慢呼吸（子本身不动，作者 2026-11-26 选的，跳一下太复古）；走不了的子不发光；拿起一个子时其他子的光先收起来。
+// 轮到你：能走的子底下一圈蓝光慢慢呼吸（子本身不动，作者 2026-11-26 选的：跳一下太复古；深蓝太抢眼、浅蓝太淡、荧光绿不好看，换成青石棋盘后用中等的蓝）；走不了的子不发光；拿起一个子时其他子的光先收起来。
 // 等对方走：光全收起。点了不能点的子（对方的、走不了的、还没轮到你）：子摇一摇，下面说一句。
 // 上一步（双方的）：起点一个虚线圈，落点的子外面一圈细线，留到下一步。减弱动画时不摇。
 const PFX = (() => {
   const [c, x] = mkCanvas(128, 128), g = x.createRadialGradient(64, 64, 30, 64, 64, 64);
-  g.addColorStop(0, 'rgba(110,160,240,0)'); g.addColorStop(.36, 'rgba(110,160,240,1)'); g.addColorStop(1, 'rgba(110,160,240,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  g.addColorStop(0, 'rgba(70,148,245,0)'); g.addColorStop(.36, 'rgba(70,148,245,1)'); g.addColorStop(1, 'rgba(70,148,245,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
   const [c2, x2] = mkCanvas(128, 128); x2.strokeStyle = '#3c4048'; x2.lineWidth = 7; x2.setLineDash([13, 11]); x2.beginPath(); x2.arc(64, 64, 52, 0, Math.PI * 2); x2.stroke();
   return { glowTex: tex(c), glowGeo: new T.PlaneGeometry(.24, .24).rotateX(-Math.PI / 2), dashTex: tex(c2), glows: [], turn: false, turnAt: 0, order: [], shake: null, active: new Set(), from: null, to: null };
 })();
@@ -2506,7 +2532,7 @@ function stepPieceFx(now) {
     if (!g) { g = new T.Mesh(PFX.glowGeo, new T.MeshBasicMaterial({ map: PFX.glowTex, transparent: false, depthWrite: false, blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor })); g.renderOrder = 1; scene.add(g); PFX.glows.push(g); }
     const i = PFX.order.indexOf(p);
     g.visible = true; g.position.copy(bpos(t, p.f, p.r, BOARD_Y + .0015));
-    g.material.opacity = (.5 + .14 * Math.sin((now - PFX.turnAt) / 560 + i * .35)) * Math.min(1, (now - PFX.turnAt) / 300);
+    g.material.opacity = (.62 + .18 * Math.sin((now - PFX.turnAt) / 560 + i * .35)) * Math.min(1, (now - PFX.turnAt) / 300);
     gi++;
   }
   for (; gi < PFX.glows.length; gi++) PFX.glows[gi].visible = false;
@@ -2536,14 +2562,14 @@ function stepPieceFx(now) {
 // 离得越远飞得越高。和观战者的建议（贴着棋盘画的箭头）不一样。将军期间文字一直显示：被将的一方轮到自己时
 // 「你被将军了，这一步要保住帅」，别人「黑方将军」。翻开的暗子是对方的、反过来将了自己，也照样画（按公开的局面算）。
 const CHECK_RED = '#e5484d';
-let checkKey = '', checkObjs = [], checkLabel = null, checkT = null, checkSeen = '';
+let checkKey = '', checkObjs = [], checkT = null, checkSeen = '';
 function checksOf(t) {
   const p = t && t.posObj; if (!p || !running(t) || vacantOf(t) || t.moving) return [];
   const out = [];
   for (const side of [0, 1]) { const k = p.king[side]; if (k == null || k >= 90) continue; const from = p.attackers(k, side ^ 1); if (from.length) out.push({ side, king: k, from }); }
   return out;
 }
-function clearCheck() { for (const o of checkObjs) { scene.remove(o); o.geometry.dispose(); o.material.dispose(); } checkObjs = []; if (checkLabel) checkLabel.visible = false; }
+function clearCheck() { for (const o of checkObjs) { scene.remove(o); o.geometry.dispose(); o.material.dispose(); } checkObjs = []; $('checkTip').hidden = true; }
 function checkArc(t, from, to) {
   const a = bpos(t, fileOf(from), rankOf(from), PIECE_Y + .03), b = bpos(t, fileOf(to), rankOf(to), PIECE_Y + .03), d = a.distanceTo(b);
   // 往上飞，也往侧面弯一点：镜头差不多是从上往下看的，只往上弯看起来就是一条直线
@@ -2555,6 +2581,11 @@ function checkArc(t, from, to) {
       void main(){ float x = u * len; float dash = step(0.45, fract(x / 0.045)); float dot1 = exp(-pow((u - phase) * len / 0.03, 2.0));
         float a = max(dash * 0.85, dot1) * smoothstep(0.0, 0.04, u) ; gl_FragColor = vec4(mix(color, vec3(1.0), dot1 * 0.6), a); }` });
   const m = new T.Mesh(new T.TubeGeometry(curve, 48, COARSE ? .011 : .007, 6, false), mat); m.renderOrder = 6; m.userData.speed = .9 / Math.max(.4, len); return m;
+}
+function placeCheckTip() {
+  const el = $('checkTip'); if (el.hidden) return;
+  const sh = $('sheet'), r = !sh.hidden && sheetMode === 'bottom' ? sh.getBoundingClientRect() : null;
+  el.style.bottom = `${r && r.height ? Math.max(12, innerHeight - r.top + 8) : 16}px`;
 }
 function checkText(t, c) {
   const kingName = CH[c.side === 0 ? 'r' : 'b'].K, mine = t === myTable && (c.side === 0 ? 'r' : 'b') === mySide && t.turn === mySide;
@@ -2569,12 +2600,9 @@ function stepCheck(now) {
       for (const c of cs) for (const f of c.from) { const m = checkArc(t, f, c.king); scene.add(m); checkObjs.push(m); }
       // 被将的将（帅）脚下一圈红
       for (const c of cs) { const ring = new T.Mesh(new T.RingGeometry(.075, .09, 40), new T.MeshBasicMaterial({ color: CHECK_RED, transparent: true, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.copy(bpos(t, fileOf(c.king), rankOf(c.king), BOARD_Y + .002)); ring.renderOrder = 5; ring.userData.pulse = true; scene.add(ring); checkObjs.push(ring); }
-      // 文字放在被将那一方的桌边上方，一直显示到解了
+      // 文字一直显示到解了：放在网页上底部那几行的上面（以前挂在桌边，有些窗口比例下会跑到屏幕外）
       const c = cs.find(x => x.side === (t.turn === 'r' ? 0 : 1)) || cs[0];
-      if (!checkLabel) { checkLabel = makeLabel(' ', CHECK_RED); scene.add(checkLabel); }
-      setLabel(checkLabel, checkText(t, c), CHECK_RED); checkLabel.visible = true;
-      // 挂在被将那一方的桌边外面（不挡桌边的流光倒计时）
-      checkLabel.position.copy(tw(t, 0, TABLE_Y - .02, (c.side === 0 ? 1 : -1) * (TOP_D / 2 + .1))); checkLabel.center.set(.5, 1.1);
+      $('checkTip').textContent = checkText(t, c); $('checkTip').hidden = false; placeCheckTip();
       const seen = `${t.no}|${t.ply}`; if (seen !== checkSeen) { checkSeen = seen; SND.check(); }
     }
   }
@@ -2737,7 +2765,7 @@ function frame(now) {
   for (const t of tables) { t.stoolR.visible = !(t === vt && nearSide === 'r'); t.stoolB.visible = !t.blackIsBot && !(t === vt && nearSide === 'b'); }
   bots.forEach(b => animBot(b, dt, time));
   me.userData.ring.material.opacity = .55 + Math.sin(time * 3) * .3;
-  stepLockRing(time); stepHoverRing(dt); stepTurn(); stepBubbles(); stepNames(); stepSays(now); stepPlate(); stepMarks(now, dt); stepRing(now); stepCheck(now); stepGuide(now); stepPieceFx(now);
+  stepLockRing(time); stepHoverRing(dt); stepTurn(); stepBubbles(); stepNames(); stepSays(now); stepPlate(); stepMarks(now, dt); stepRing(now); stepCheck(now); stepGuide(now); stepPieceFx(now); stepFoldRing(now);
   syncStack(now);
   if (now - hudAt > 250) { hudAt = now; hudTick(); }
   renderer.render(scene, camera);
@@ -2781,7 +2809,7 @@ async function loadFonts() {
       act,
       // 新的几样：流光、将军、引导、声音、底部卡片的字
       ring: () => { const t = ringT, g = t && t.ring; return g && { no: t.no, side: g.side, f: +g.f.toFixed(3), len: +(g.head - g.tail).toFixed(3), visible: g.mesh.visible, spill: g.spill.visible, num: g.num.visible ? g.num.userData.key : null }; },
-      checks: () => ({ arcs: checkObjs.length, label: checkLabel && checkLabel.visible ? checkLabel.userData.key : null }),
+      checks: () => ({ arcs: checkObjs.length, label: $('checkTip').hidden ? null : $('checkTip').textContent }),
       setLine(line) { const t = myTable || lockT; setPieces(t, line, t.log); refreshBoard(t); },
       sqAt(f, r) { const t = myTable || lockT, p = screenOf(bpos(t, f, r)), rc = canvasEl.getBoundingClientRect(); return { x: p.x - rc.left, y: p.y - rc.top }; },
       picked: () => ({ selected: selected ? [selected.f, selected.r] : null, expect: !!(myTable && myTable.expect) }),

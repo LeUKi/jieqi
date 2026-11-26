@@ -82,20 +82,28 @@ button.danger:hover{background:#b93a30}
 button.foldbtn{width:48px;height:48px;min-height:48px;flex:none;background:var(--card);box-shadow:var(--shadow)}
 body.tm button.foldbtn{width:44px;height:44px;min-height:44px}
 .unfold{position:fixed;z-index:6;top:calc(env(safe-area-inset-top,0px) + 10px);right:var(--gr);width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;display:grid;place-items:center}
-.drop{position:fixed;z-index:6;top:calc(env(safe-area-inset-top,0px) + 10px);left:var(--gl);min-height:44px;padding:0 18px;font-size:15px}
-.unfold b{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;line-height:18px;text-align:center}
-@media (max-width:719px){
-  .top,.viewctl,.bty,#sheet .bar,#sheet .prow{transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s}
-  body.folded .top,body.folded .viewctl,body.folded .bty{translate:0 -190px;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
-  body.folded #sheet .bar,body.folded #sheet .prow{translate:0 240px;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
-}
-@media (min-width:720px){
-  .top,.viewctl,#sheet{transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s}
-  body.folded .top{translate:0 -120px;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
-  body.folded .viewctl{translate:140px 0;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
-  body.folded #sheet:not(.side){translate:0 calc(100% + 40px);opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
-  body.folded #sheet.side{opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
-}
+.top,.viewctl{transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s}
+body.folded .top{translate:0 -120px;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
+body.folded .viewctl{translate:0 -190px;opacity:0;visibility:hidden;transition:translate .35s cubic-bezier(.2,.8,.2,1),opacity .25s,visibility 0s .35s}
+@media (min-width:720px){body.folded .viewctl{translate:140px 0}}
+/* 收起时：对局卡、悬赏卡收起来；建议卡片那一行照旧，前面多一行状态，表情按钮小一点 */
+body.folded #sheet .bar,body.folded #sheet .bty{display:none}
+body.folded .props{min-height:0}
+body.folded .props .hint{display:none}
+body.folded .prow{flex-wrap:wrap;row-gap:6px}
+body.folded .prow .props{order:2;flex-basis:100%}
+body.folded .prow .emofab{margin-left:auto;width:44px;height:44px;min-height:44px}
+.fstat{display:none;align-items:center;gap:8px;min-height:40px;max-width:calc(100% - 60px);box-sizing:border-box;padding:0 6px 0 14px;border-radius:999px;background:rgba(255,255,255,.95);box-shadow:var(--shadow);font-size:14px;font-weight:700;color:var(--ink);pointer-events:auto;white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
+.fstat span{overflow:hidden;text-overflow:ellipsis;padding-right:8px}
+.fstat.urgent span{color:#e5484d}
+.fstat .fbty{flex:none;min-height:30px;padding:0 10px;font-size:12px;background:rgba(251,244,226,.96);box-shadow:none;color:#8a5a00}
+body.folded .prow .fstat{display:flex}
+/* 收起按钮外面一圈倒计时：变短，走完就收起 */
+button.foldbtn{position:relative}
+.foldbtn .fring{position:absolute;inset:-3px;width:calc(100% + 6px);height:calc(100% + 6px);transform:rotate(-90deg);pointer-events:none}
+.foldbtn .fring circle{fill:none;stroke:#22262b;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;opacity:0;transition:opacity .2s}
+/* 被将军：底部那几行上面一条红字，一直在屏幕里 */
+.checktip{position:fixed;z-index:5;left:50%;translate:-50% 0;bottom:16px;max-width:calc(100% - 32px);box-sizing:border-box;padding:8px 16px;border-radius:999px;background:#e5484d;color:#fff;font-size:14px;font-weight:800;box-shadow:0 8px 22px rgba(229,72,77,.3);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:430px){body.tm .rulesbtn .rt{display:none}body.tm .rulesbtn{padding:0 10px}}
 .sndbtn{display:grid;place-items:center;width:48px;height:48px;padding:0;flex:none}
 .sndbtn .mute{display:none}.sndbtn.off .mute{display:inline}.sndbtn.off .wave{display:none}.sndbtn.off{color:#8d939b}
@@ -418,16 +426,16 @@ body.tm .pool{height:44px}
     <span><b id="poolNow">1.80</b><small id="poolScoop">奖池余额</small></span>
   </button>
   <button class="sndbtn" id="btnSnd" aria-pressed="true" aria-label="声音：开"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z" fill="currentColor"/><path class="wave" d="M15.3 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path class="mute" d="M15.6 9.6l4.8 4.8m0-4.8-4.8 4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></button>
-  <button class="icon foldbtn" id="btnFold" hidden aria-label="收起界面，让棋盘大一点"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h4v4M14 10l6-6M8 20H4v-4M4 20l6-6M16 20h4v-4M14 14l6 6M8 4H4v4M4 4l6 6"/></svg></button>
+  <button class="icon foldbtn" id="btnFold" hidden aria-label="收起界面，让棋盘大一点"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h4v4M14 10l6-6M8 20H4v-4M4 20l6-6M16 20h4v-4M14 14l6 6M8 4H4v4M4 4l6 6"/></svg><svg class="fring" viewBox="0 0 48 48" aria-hidden="true"><circle id="foldRing" cx="24" cy="24" r="22" pathLength="100"/></svg></button>
   <button class="rulesbtn" id="btnRules" aria-expanded="false" aria-controls="rules" aria-label="规则"><span class="q" aria-hidden="true">?</span><span class="rt">规则</span></button>
 </header>
-<button class="drop card" id="btnDrop" hidden>放下</button>
-<button class="unfold card" id="btnUnfold" hidden aria-label="展开界面"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h4V5M3 3l6 6M5 15h4v4M3 21l6-6M19 9h-4V5M15 9l6-6M19 15h-4v4M15 15l6 6"/></svg><b id="unfoldN" hidden></b></button>
+<button class="unfold card" id="btnUnfold" hidden aria-label="展开界面"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h4V5M3 3l6 6M5 15h4v4M3 21l6-6M19 9h-4V5M15 9l6-6M19 15h-4v4M15 15l6 6"/></svg></button>
+<div id="checkTip" class="checktip" role="status" hidden></div>
 
 <ol id="feed" class="feed" aria-live="polite"></ol>
 
 <section id="sheet" class="dock" hidden aria-label="本桌">
-  <div class="prow"><div class="props" id="props" aria-label="观战者的建议"></div><button class="emofab" id="btnEmo" aria-expanded="false" aria-controls="emoPick" aria-label="表情和消息"><svg class="i is" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.2c1.8 2.2 5.2 2.2 7 0"/><path d="M9 9.6h.01M15 9.6h.01" stroke-width="2.8"/></svg><svg class="i ix" width="22" height="22" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><svg class="cd" viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="27.5" pathLength="1"/></svg></button></div>
+  <div class="prow"><div class="fstat" id="foldStat" role="status"></div><div class="props" id="props" aria-label="观战者的建议"></div><button class="emofab" id="btnEmo" aria-expanded="false" aria-controls="emoPick" aria-label="表情和消息"><svg class="i is" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.2c1.8 2.2 5.2 2.2 7 0"/><path d="M9 9.6h.01M15 9.6h.01" stroke-width="2.8"/></svg><svg class="i ix" width="22" height="22" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><svg class="cd" viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="27.5" pathLength="1"/></svg></button></div>
   <div class="bty" id="bty" aria-label="本局悬赏" hidden></div>
   <div class="bar card">
     <div class="drawer" id="drawer" role="region" aria-labelledby="drTitle" hidden><div class="dwrap"><div class="dh"><b id="drTitle"></b><button class="icon dclose" id="drClose" aria-label="收起"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div><div class="dbody" id="drBody"><div id="amtPane" hidden></div><div id="logPane" hidden><ol class="sh-log" id="shLog" aria-label="本桌的对局记录和动态"></ol><p class="logacts"><button id="btnMute" hidden>关闭观战推荐</button> <button id="btnResign" hidden>认输</button></p></div></div></div></div>
