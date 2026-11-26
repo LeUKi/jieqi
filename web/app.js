@@ -1990,16 +1990,26 @@ function renderFoldStat() {
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
   el.classList.toggle('urgent', urgent);
 }
+// 收起、展开时顶栏和远近那一列正在滑（translate 过渡），量位置时扣掉还没滑完的那一截，按停稳后的位置算。
+// 不扣的话，展开那一刻量到的是半路上的位置，右边一列和底下一条哪种棋盘更大会算得忽左忽右（2026-11-26 作者连点收起时看到）
+function restRect(el) {
+  const r = el.getBoundingClientRect(); let dx = 0, dy = 0;
+  for (let e = el; e && e !== document.body; e = e.parentElement) {
+    const tr = getComputedStyle(e).translate;
+    if (tr && tr !== 'none') { const [a, b] = tr.split(' ').map(parseFloat); dx += a || 0; dy += b || 0; }
+  }
+  return { left: r.left - dx, right: r.right - dx, top: r.top - dy, bottom: r.bottom - dy, width: r.width, height: r.height };
+}
 function computeFree() {
-  const W = D.W, H = D.H, tm = view.mode === 'table', zl = $('zoomBar').getBoundingClientRect().left;
+  const W = D.W, H = D.H, tm = view.mode === 'table', zl = restRect($('zoomBar')).left;
   // 收起界面：上面让出右上角的按钮，下面留出状态和建议卡片那两行（有没有建议都留着，棋盘不跟着跳）
   if (FOLD.on && tm) { Object.assign(free, { x: 0, y: 56, w: W, h: H - 56 - 150 }); return; }
-  let top = $('top').getBoundingClientRect().bottom + (tm ? 4 : (W < 720 ? 34 : 0) + 6);
+  let top = restRect($('top')).bottom + (tm ? 4 : (W < 720 ? 34 : 0) + 6);
   if (tm && W < 720 && isShown($('bty'))) top = Math.max(top, $('bty').getBoundingClientRect().bottom + 4);
   let x = 0, w = W, h = H - top;
   if (tm && sheetMode === 'side') w = Math.max(240, Math.min($('sheet').getBoundingClientRect().left, zl) - 12), h = H - top - 10;
   else if (tm) { const r = $('props').getBoundingClientRect(); if (r.height) h = Math.max(160, r.top - 4 - top); if (W >= 720) { x = W - zl + 8; w = W - 2 * x; } }
-  else if (D.portrait) { const y0 = Math.max(top, $('zoomBar').getBoundingClientRect().bottom + 42); Object.assign(free, { x: 0, y: y0, w: W, h: H - y0 - 12 - (isShown($('btnBackTo')) ? 76 : 0) }); return; }
+  else if (D.portrait) { const y0 = Math.max(top, restRect($('zoomBar')).bottom + 42); Object.assign(free, { x: 0, y: y0, w: W, h: H - y0 - 12 - (isShown($('btnBackTo')) ? 76 : 0) }); return; }
   else { h = H - top - 12 - (isShown($('btnBackTo')) ? 76 : 0); w = zl - 8; }
   Object.assign(free, { x, y: top, w, h });
 }
