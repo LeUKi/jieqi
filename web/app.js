@@ -1568,6 +1568,8 @@ function onHello(m) {
   NET.myId = m.you.id; NET.notes = m.notes || [];
   me.userData.pid = NET.myId; me.userData.name = m.you.name; figs.set(NET.myId, me);
   applyRoom(m.room); onYou(m.you);
+  // 告诉服务这个网页有「再来一局」按钮（没说的旧网页，服务下完照旧自动接着下）
+  send({ t: 'caps', again: true });
   // 重连：排行榜开着就再要一次
   if (isShown($('rank'))) send({ t: 'rank', on: true });
   if (!NET.greeted) { NET.greeted = true; for (const n of NET.notes) feed(n, 'me'); }

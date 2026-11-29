@@ -77,6 +77,8 @@ export interface Player extends PlayerMoney {
   rtt: number;
   /** 盲盒分到的零头（不到 1 个最小单位的先攒着） */
   frac: number;
+  /** 网页有「再来一局」按钮（新网页连上时说一声）；旧网页下完照旧自动接着下 */
+  knowsAgain?: boolean;
   /** 开过几个盲盒（中没中都算，排行榜写；旧存档没有） */
   boxes?: number;
   /** 最近发的表情和消息 */
@@ -566,8 +568,16 @@ export class Room {
     t.seats[side] = { kind: "human", id: p.id };
     p.seat = { table: t.no, side };
     p.watching = t.no;
-    // 另一边还坐着人（正看着上一局的结果）就留着结果；桌上只有自己了才清掉
-    if (t.seats[side ^ 1]?.kind !== "human") t.result = null;
+    // 另一边还坐着人（正看着上一局的结果）就留着；桌上只有自己了，上一局收起来，这张桌从头开始
+    if (t.seats[side ^ 1]?.kind !== "human") {
+      t.result = null;
+      if (t.game?.outcome) {
+        t.game = null;
+        t.again = [false, false];
+        t.leaveAt = 0;
+        t.nextAt = 0;
+      }
+    }
     // 坐下的人不再是观战者：他在这一桌的推荐收回，盲盒作废
     this.withdraw(t, p.id);
     this.dropBoxes(t, (b) => b.owner === p.id);
@@ -620,8 +630,14 @@ export class Room {
     t.again[p.seat.side] = true;
     this.tryNext(t);
   }
+  /** 网页说它会什么：有「再来一局」按钮 */
+  caps(pid: string, m: { again?: unknown }) {
+    const p = this.players.get(pid);
+    if (p) p.knowsAgain = m.again === true;
+  }
   /** 下完的桌：坐着的都愿意再来一局（电脑算愿意），两边都有人，就开下一局 */
   private tryNext(t: Table) {
+    if (this.closedKind()) return this.broadcastTable(t);
     const ready = t.seats.every((s, i) => s && (s.kind === "bot" || t.again[i]));
     if (!ready) return this.broadcastTable(t);
     const humans = t.seats.flatMap((s) => (s?.kind === "human" ? [this.players.get(s.id)!] : []));
@@ -1257,6 +1273,8 @@ export class Room {
       }
       t.turnStart = at - d.elapsed;
       t.nextAt = d.waiting ? at + YIELD_MS : 0;
+      // 下完了却没有结果（不该有）：当成空桌，免得网页把它当成在下
+      if (t.game?.outcome && !t.result) t.game = null;
       // 下完的局：「再来一局」从现在重新等
       t.again = d.again ?? [false, false];
       t.leaveAt = t.game?.outcome ? at + r.cfg.moveMs : 0;
@@ -1341,6 +1359,16 @@ export class Room {
           if (freed.length) {
             if (!t.grabs.length) this.afterYield(t);
             this.broadcastTable(t);
+            continue;
+          }
+          // 旧网页没有「再来一局」按钮：替它点，照旧接着下
+          let old = false;
+          for (const side of [RED, BLACK]) {
+            const s = t.seats[side];
+            if (s?.kind === "human" && !this.players.get(s.id)!.knowsAgain && !t.again[side]) t.again[side] = old = true;
+          }
+          if (old && !this.closedWhy()) {
+            this.tryNext(t);
             continue;
           }
         }
