@@ -182,7 +182,7 @@ button.icon:hover{background:#e6e9ed}
 .st{flex:1;min-width:0;padding-left:6px}
 .st b{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:900;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .st b.mine::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 3px rgba(59,123,224,.2)}
-.st small{display:block;font-size:12px;line-height:1.35;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:12px;line-height:1.35;color:var(--ink-2);overflow:hidden;overflow-wrap:anywhere}
 .st b .stt{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .st .boxes{flex:none;display:inline-flex;align-items:center;gap:2px;font-size:13px;font-weight:900;color:#c8372d;padding:1px 6px 1px 4px;border-radius:6px;background:#fdeceb}
 .st .boxes svg{display:block}

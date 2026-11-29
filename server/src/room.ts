@@ -144,7 +144,20 @@ interface Table {
   moveEvents: MoveEvent[];
   bounties: TableBounties | null;
   grabs: Grab[];
+  /** 上次发给这一桌的「下完以后」是哪一种（变了就再发一次） */
+  nextKey: string;
 }
+
+/** 一局下完以后：ms 毫秒后开下一局（grab：到时座位交给观战者）；开不了是 why：
+ *  ended 红包结束，paused 红包暂停，closing 临近截止，pool 奖池不够，seat 等人入座 */
+export type Next = { ms: number; grab: boolean } | { why: Closed | "pool" | "seat" } | null;
+type Closed = "ended" | "paused" | "closing";
+const CLOSED_WHY: Record<Closed, string> = {
+  ended: "红包已结束，可以继续观战",
+  paused: "红包暂停了领取，暂时不开新局",
+  closing: "临近截止，不再开新局，可以继续观战",
+};
+const nextKeyOf = (n: Next) => (!n ? "" : "ms" in n ? "ms" : n.why);
 
 export type Out = { to: "all" | string; msg: unknown };
 
@@ -211,7 +224,7 @@ export class Room {
     return {
       no, seats: [null, null], game: null, deck: null, commit: "", salt: "", turnStart: 0, thinking: false,
       reservedBy: [0, 0], log: [], last: null, result: null, nextAt: 0, startedAt: 0, advice: [], adviceSeq: 0, touched: new Map(), muted: [false, false], boxes: [],
-      lastAdvice: new Map(), moveEvents: [], bounties: null, grabs: [],
+      lastAdvice: new Map(), moveEvents: [], bounties: null, grabs: [], nextKey: "",
     };
   }
 
@@ -429,6 +442,7 @@ export class Room {
       commit: t.commit,
       quotes,
       result: t.result,
+      next: this.nextOf(t),
       advice: [...t.advice]
         .sort((a, b) => b.owners.length - a.owners.length || a.seq - b.seq)
         .map((a) => ({ from: a.from, to: a.to, text: a.text, owners: a.owners.map((id) => ({ id, name: this.players.get(id)?.name ?? "" })) })),
@@ -441,6 +455,7 @@ export class Room {
   }
 
   private broadcastTable(t: Table) {
+    t.nextKey = nextKeyOf(this.nextOf(t));
     this.send(`@${t.no}`, this.tableView(t));
     this.summaryDirty = true;
     this.dirty.tables.add(t.no);
@@ -543,10 +558,31 @@ export class Room {
 
   /** 现在不开新局的原因；能开是 null */
   closedWhy(): string | null {
-    if (this.ended) return "红包已结束，可以继续观战";
-    if (this.paused) return "红包暂停了领取，暂时不开新局";
-    if (this.cfg.closeAt != null && this.now() >= this.cfg.closeAt) return "临近截止，不再开新局，可以继续观战";
+    const k = this.closedKind();
+    return k ? CLOSED_WHY[k] : null;
+  }
+  /** 不开新局的原因；能开是 null */
+  private closedKind(): Closed | null {
+    if (this.ended) return "ended";
+    if (this.paused) return "paused";
+    if (this.cfg.closeAt != null && this.now() >= this.cfg.closeAt) return "closing";
     return null;
+  }
+
+  /** 一局下完以后接着怎样：几秒后开下一局（或者让座），还是不开、为什么。在下、没下过、正在抢座是 null */
+  private nextOf(t: Table): Next {
+    if (!t.result || (t.game && !t.game.outcome) || t.grabs.length) return null;
+    const why = this.closedKind();
+    if (why) return { why };
+    if (t.nextAt > 0) {
+      // 和 tick 里让座的条件一样：桌边有能抢座的观战者，到时就让座
+      const seated = t.seats.map((s) => (s?.kind === "human" ? s.id : null));
+      const yielders = new Set(seated.filter((id): id is string => !!id));
+      const grab = [RED, BLACK].some((side) => seated[side] && this.crowd(t).some((x) => !this.grabBlock(t, side, x, yielders)));
+      return { ms: Math.max(0, t.nextAt - this.now()), grab };
+    }
+    if (!t.seats[RED] || !t.seats[BLACK]) return { why: "seat" };
+    return { why: "pool" };
   }
 
   /** 电脑几级：发红包的人选的，所有人一样 */
@@ -1220,6 +1256,8 @@ export class Room {
       for (const gr of [...t.grabs]) if (now >= gr.until || (gr.decideAt !== null && now >= gr.decideAt)) this.settleGrab(t, gr);
       const g = t.game;
       if (!g || g.outcome) {
+        // 下完以后的说法变了（到了截止前不开新局、红包暂停）：再发一次，坐着的人才知道为什么没开下一局
+        if (t.nextKey !== nextKeyOf(this.nextOf(t))) this.broadcastTable(t);
         if (t.grabs.length) continue;
         if (this.closedWhy()) continue;
         // 下完一局：桌边有能抢座的观战者就让座；没有就接着下

@@ -325,6 +325,48 @@ test("认输：随时可以；人和人下也计胜负，同一对人每局都�
   }
 });
 
+test("下完以后告诉桌边的人：几秒后开下一局或让座；不开就说原因（临近截止、奖池不够、等人入座），原因变了再发一次", () => {
+  const lastTable = (pid: string) => msgs(pid, (m) => m.t === "table").pop();
+  const tables = (pid: string) => msgs(pid, (m) => m.t === "table").length;
+  // 和电脑下：赢了 3 秒后开下一局；桌边来了能抢座的人，到时让座
+  mk({ opponent: "bot", closeAt: now + 2_000 });
+  for (const id of ["a", "c"]) r.join(id, id.toUpperCase());
+  r.sit("a", 1);
+  const t = t1();
+  r.resign("a");
+  pump();
+  expect(lastTable("a").next).toEqual({ ms: 3_000, grab: false });
+  r.watch("c", 1);
+  expect((r as any).nextOf(t)).toMatchObject({ grab: true });
+  r.players.get("c")!.watching = null;
+  // 3 秒里到了截止前不开新局的时候：再发一次，说临近截止；不开新局，也不重复发
+  tick(2_500);
+  expect(lastTable("a").next).toEqual({ why: "closing" });
+  const n = tables("a");
+  tick(2_000);
+  expect(tables("a")).toBe(n);
+  expect(t.game!.outcome).not.toBeNull();
+  // 奖池不够开下一局
+  mk({ opponent: "bot" });
+  r.join("a", "A");
+  r.sit("a", 1);
+  r.resign("a");
+  r.paid = r.cfg.pool;
+  tick(3_100);
+  expect(lastErr("a")).toBe("奖池余额不足，无法开始新的一局");
+  expect(lastTable("a").next).toEqual({ why: "pool" });
+  // 人和人下：下完对手离座走开，剩下的人等人入座
+  mk({ opponent: "human" });
+  for (const id of ["a", "b"]) r.join(id, id.toUpperCase());
+  r.sit("a", 1);
+  r.sit("b", 1);
+  r.resign("b");
+  r.stand("b");
+  r.players.get("b")!.watching = null;
+  tick(3_100);
+  expect(lastTable("a").next).toEqual({ why: "seat" });
+});
+
 test("表情：每 3 秒一条；同一条 10 秒内最多 3 次；不认识的不发", () => {
   mk();
   r.join("a", "A");
