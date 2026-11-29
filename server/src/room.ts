@@ -125,7 +125,7 @@ interface Table {
   log: string[];
   last: { from: number; to: number } | null;
   result: { winner: number | null; reason: string; pay: number; payTo: string | null; deck?: string; salt?: string } | null;
-  /** 下完到下一局开始 */
+  /** 下完以后到这个时间看要不要让座（桌边有能抢座的观战者）；0 是看过了 */
   nextAt: number;
   /** 这一局开局时间 */
   startedAt: number;
@@ -146,18 +146,26 @@ interface Table {
   grabs: Grab[];
   /** 上次发给这一桌的「下完以后」是哪一种（变了就再发一次） */
   nextKey: string;
+  /** 下完以后谁点了「再来一局」（0 红 1 黑） */
+  again: [boolean, boolean];
+  /** 下完以后到这个时间还没点「再来一局」的人离座；0 是没在等 */
+  leaveAt: number;
 }
 
-/** 一局下完以后：ms 毫秒后开下一局（grab：到时座位交给观战者）；开不了是 why：
- *  ended 红包结束，paused 红包暂停，closing 临近截止，pool 奖池不够，seat 等人入座 */
-export type Next = { ms: number; grab: boolean } | { why: Closed | "pool" | "seat" } | null;
+/** 一局下完以后接着怎样：
+ *  grab：ms 毫秒后座位交给桌边的观战者；
+ *  again：等棋手点「再来一局」（都点了就开，电脑算点了），leave 毫秒后没点的人离座；
+ *  why：不开新局（ended 红包结束，paused 红包暂停，closing 临近截止，pool 奖池不够），leave 毫秒后坐着的人离座 */
+export type Next = { grab: true; ms: number } | { again: [boolean, boolean]; leave: number } | { why: Closed | "pool"; leave: number } | null;
 type Closed = "ended" | "paused" | "closing";
 const CLOSED_WHY: Record<Closed, string> = {
   ended: "红包已结束，可以继续观战",
   paused: "红包暂停了领取，暂时不开新局",
   closing: "临近截止，不再开新局，可以继续观战",
 };
-const nextKeyOf = (n: Next) => (!n ? "" : "ms" in n ? "ms" : n.why);
+const nextKeyOf = (n: Next) => (!n ? "" : "grab" in n ? "grab" : "again" in n ? `again:${n.again}` : n.why);
+/** 下完以后过多久看要不要让座：先让棋手看清结果 */
+const YIELD_MS = 5_000;
 
 export type Out = { to: "all" | string; msg: unknown };
 
@@ -224,7 +232,7 @@ export class Room {
     return {
       no, seats: [null, null], game: null, deck: null, commit: "", salt: "", turnStart: 0, thinking: false,
       reservedBy: [0, 0], log: [], last: null, result: null, nextAt: 0, startedAt: 0, advice: [], adviceSeq: 0, touched: new Map(), muted: [false, false], boxes: [],
-      lastAdvice: new Map(), moveEvents: [], bounties: null, grabs: [], nextKey: "",
+      lastAdvice: new Map(), moveEvents: [], bounties: null, grabs: [], nextKey: "", again: [false, false], leaveAt: 0,
     };
   }
 
@@ -502,6 +510,11 @@ export class Room {
     if (p.watching && p.watching !== no) this.watch(pid, no);
     this.seatHuman(t, side, p);
     if (this.cfg.opponent === "bot" && !t.seats[BLACK]) t.seats[BLACK] = { kind: "bot", tier: this.tierFor(p) };
+    // 下完的桌：坐下来的人就是要下，另一边还要点「再来一局」
+    if (t.game?.outcome) {
+      t.again[side] = true;
+      return this.tryNext(t);
+    }
     this.maybeStart(t);
     this.broadcastTable(t);
   }
@@ -541,6 +554,10 @@ export class Room {
     if (vacant) {
       t.turnStart = this.now();
       this.feed(`@${t.no}`, t.no, `${t.no} 号桌：电脑坐到${SIDE_NAME[side]}接着下`, { kind: "took", side });
+    } else if (t.game?.outcome) {
+      // 下完的桌叫电脑：就是要再来一局
+      t.again[p.seat.side] = true;
+      return this.tryNext(t);
     } else this.maybeStart(t);
     this.broadcastTable(t);
   }
@@ -549,7 +566,8 @@ export class Room {
     t.seats[side] = { kind: "human", id: p.id };
     p.seat = { table: t.no, side };
     p.watching = t.no;
-    t.result = null;
+    // 另一边还坐着人（正看着上一局的结果）就留着结果；桌上只有自己了才清掉
+    if (t.seats[side ^ 1]?.kind !== "human") t.result = null;
     // 坐下的人不再是观战者：他在这一桌的推荐收回，盲盒作废
     this.withdraw(t, p.id);
     this.dropBoxes(t, (b) => b.owner === p.id);
@@ -569,20 +587,58 @@ export class Room {
     return null;
   }
 
-  /** 一局下完以后接着怎样：几秒后开下一局（或者让座），还是不开、为什么。在下、没下过、正在抢座是 null */
+  /** 一局下完以后接着怎样（见 Next）。在下、没下过、正在抢座、桌上没人是 null */
   private nextOf(t: Table): Next {
-    if (!t.result || (t.game && !t.game.outcome) || t.grabs.length) return null;
+    if (!t.game?.outcome || !t.result || t.grabs.length || !t.seats.some((s) => s?.kind === "human")) return null;
+    const now = this.now();
+    const leave = Math.max(0, t.leaveAt - now);
     const why = this.closedKind();
-    if (why) return { why };
-    if (t.nextAt > 0) {
-      // 和 tick 里让座的条件一样：桌边有能抢座的观战者，到时就让座
-      const seated = t.seats.map((s) => (s?.kind === "human" ? s.id : null));
-      const yielders = new Set(seated.filter((id): id is string => !!id));
-      const grab = [RED, BLACK].some((side) => seated[side] && this.crowd(t).some((x) => !this.grabBlock(t, side, x, yielders)));
-      return { ms: Math.max(0, t.nextAt - this.now()), grab };
+    if (why) return { why, leave };
+    if (t.nextAt > now && this.yieldSides(t).length) return { grab: true, ms: t.nextAt - now };
+    const short = t.seats.some((s) => s?.kind === "human" && !this.canStart(this.players.get(s.id)!));
+    if (short) return { why: "pool", leave };
+    return { again: [t.again[0], t.again[1]], leave };
+  }
+  /** 这个人开得了新的一局吗（奖池够预留；拿满了的不用预留） */
+  private canStart(p: Player) {
+    return this.full(p) || this.reserveOf(p) <= this.available;
+  }
+  /** 下完以后哪几边的座位要交给观战者：坐着的人，桌边有能抢这个座位的观战者 */
+  private yieldSides(t: Table): number[] {
+    const seated = t.seats.map((s) => (s?.kind === "human" ? s.id : null));
+    const yielders = new Set(seated.filter((id): id is string => !!id));
+    return [RED, BLACK].filter((side) => seated[side] && this.crowd(t).some((x) => !this.grabBlock(t, side, x, yielders)));
+  }
+
+  /** 下完以后点「再来一局」：两边都点了（电脑算点了）就开；对面空着就等人入座 */
+  again(pid: string) {
+    const p = this.players.get(pid);
+    if (!p?.seat) return;
+    const t = this.tables[p.seat.table - 1];
+    const nx = this.nextOf(t);
+    if (!nx || !("again" in nx)) return this.err(pid, nx && "why" in nx ? (nx.why === "pool" ? "奖池余额不足，无法开始新的一局" : CLOSED_WHY[nx.why]) : "现在不能再来一局");
+    t.again[p.seat.side] = true;
+    this.tryNext(t);
+  }
+  /** 下完的桌：坐着的都愿意再来一局（电脑算愿意），两边都有人，就开下一局 */
+  private tryNext(t: Table) {
+    const ready = t.seats.every((s, i) => s && (s.kind === "bot" || t.again[i]));
+    if (!ready) return this.broadcastTable(t);
+    const humans = t.seats.flatMap((s) => (s?.kind === "human" ? [this.players.get(s.id)!] : []));
+    if (humans.some((p) => !this.canStart(p))) {
+      for (const p of humans) this.err(p.id, "奖池余额不足，无法开始新的一局");
+      return this.broadcastTable(t);
     }
-    if (!t.seats[RED] || !t.seats[BLACK]) return { why: "seat" };
-    return { why: "pool" };
+    t.game = null;
+    for (const side of [RED, BLACK]) {
+      const s = t.seats[side];
+      if (s?.kind === "bot") {
+        const h = t.seats[side ^ 1];
+        s.tier = h?.kind === "human" ? this.tierFor(this.players.get(h.id)!) : s.tier;
+      }
+    }
+    this.maybeStart(t);
+    this.broadcastTable(t);
   }
 
   /** 电脑几级：发红包的人选的，所有人一样 */
@@ -613,6 +669,9 @@ export class Room {
       t.bounties.start([]);
     }
     t.reservedBy = [0, 0];
+    t.nextAt = 0;
+    t.leaveAt = 0;
+    t.again = [false, false];
     for (const side of [RED, BLACK]) {
       const s = t.seats[side];
       if (s?.kind === "human") t.reservedBy[side] = this.reserveOf(this.players.get(s.id)!);
@@ -924,7 +983,10 @@ export class Room {
       });
     t.advice = [];
     t.result = { winner: o.winner, reason: o.reason, pay, payTo, deck: t.deck ? Game.deckLine(t.deck) : undefined, salt: t.salt };
-    t.nextAt = this.now() + 3_000;
+    // 先停一会儿让棋手看清结果，再看要不要让座；之后等棋手点「再来一局」，每步限时那么久不点就离座
+    t.nextAt = this.now() + YIELD_MS;
+    t.leaveAt = this.now() + this.cfg.moveMs;
+    t.again = [false, false];
     for (const h of humans) if (h) this.send(h.id, { t: "you", you: this.me(h) });
   }
 
@@ -1149,6 +1211,7 @@ export class Room {
       last: t.last,
       result: t.result,
       waiting: t.nextAt > 0,
+      again: t.again,
       startedAt: t.startedAt,
       muted: t.muted,
       boxes: t.boxes,
@@ -1193,7 +1256,10 @@ export class Room {
         t.game = g;
       }
       t.turnStart = at - d.elapsed;
-      t.nextAt = d.waiting ? at + 3_000 : 0;
+      t.nextAt = d.waiting ? at + YIELD_MS : 0;
+      // 下完的局：「再来一局」从现在重新等
+      t.again = d.again ?? [false, false];
+      t.leaveAt = t.game?.outcome ? at + r.cfg.moveMs : 0;
       for (const [side, s] of t.seats.entries()) {
         if (s?.kind !== "human") continue;
         const p = r.players.get(s.id);
@@ -1258,22 +1324,16 @@ export class Room {
       if (!g || g.outcome) {
         // 下完以后的说法变了（到了截止前不开新局、红包暂停）：再发一次，坐着的人才知道为什么没开下一局
         if (t.nextKey !== nextKeyOf(this.nextOf(t))) this.broadcastTable(t);
-        if (t.grabs.length) continue;
-        if (this.closedWhy()) continue;
-        // 下完一局：桌边有能抢座的观战者就让座；没有就接着下
-        if (g?.outcome && now >= t.nextAt && t.nextAt > 0) {
+        if (t.grabs.length || !g?.outcome) continue;
+        // 下完一局，停一会儿以后：桌边有能抢座的观战者就让座（不开新局时不让）
+        if (t.nextAt > 0 && now >= t.nextAt) {
           t.nextAt = 0;
-          const seated = t.seats.map((s) => (s?.kind === "human" ? this.players.get(s.id)! : null));
-          const yielders = new Set(seated.filter(Boolean).map((p) => p!.id));
-          const freed: number[] = [];
-          for (const side of [RED, BLACK]) {
-            const p = seated[side];
-            if (!p) continue;
-            const others = this.crowd(t).filter((x) => !this.grabBlock(t, side, x, yielders));
-            if (!others.length) continue;
+          const freed = this.closedWhy() ? [] : this.yieldSides(t);
+          const yielders = new Set(t.seats.flatMap((s) => (s?.kind === "human" ? [s.id] : [])));
+          for (const side of freed) {
+            const p = this.players.get((t.seats[side] as { id: string }).id)!;
             t.seats[side] = null;
             p.seat = null;
-            freed.push(side);
             this.send(p.id, { t: "you", you: this.me(p) });
             this.send(p.id, { t: "event", no: t.no, kind: "yield", text: "本局结束，座位交给观战者。座位再次空出时可抢座" });
           }
@@ -1283,18 +1343,18 @@ export class Room {
             this.broadcastTable(t);
             continue;
           }
-          t.game = null;
+        }
+        // 下完以后一直没点「再来一局」：离座，桌子空出来
+        if (t.leaveAt > 0 && now >= t.leaveAt) {
+          t.leaveAt = 0;
+          const secs = Math.round(this.cfg.moveMs / 1000);
           for (const side of [RED, BLACK]) {
             const s = t.seats[side];
-            if (s?.kind === "bot") {
-              const h = t.seats[side ^ 1];
-              s.tier = h?.kind === "human" ? this.tierFor(this.players.get(h.id)!) : s.tier;
-            }
+            if (s?.kind !== "human" || (t.again[side] && !this.closedWhy())) continue;
+            const p = this.players.get(s.id)!;
+            this.leaveSeat(t, p, "stand");
+            this.send(p.id, { t: "event", no: t.no, kind: "left", text: `下完后 ${secs} 秒没有点「再来一局」，已离座` });
           }
-          const human = t.seats.find((s) => s?.kind === "human") as { id: string } | undefined;
-          if (human && this.reserveOf(this.players.get(human.id)!) > this.available && !this.full(this.players.get(human.id)!)) {
-            this.err(human.id, "奖池余额不足，无法开始新的一局");
-          } else this.maybeStart(t);
           this.broadcastTable(t);
         }
         continue;

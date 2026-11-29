@@ -1986,7 +1986,7 @@ function stepFoldRing(now) {
 function renderFoldStat() {
   const el = $('foldStat'), t = view.table; if (!FOLD.on || !t) return;
   let text = '', urgent = false;
-  if (!running(t)) text = t.view && t.view.result ? [resultLine(t.view.result, t === myTable ? mySide : null), nextLine(t.view.next, t === myTable)].filter(Boolean).join(' · ') : '等待开局';
+  if (!running(t)) text = t.view && t.view.result ? [resultLine(t.view.result, t === myTable ? mySide : null), nextLine(t, t === myTable)].filter(Boolean).join(' · ') : '等待开局';
   else {
     const f = figOf(t, t.turn), bot = !!f && f.userData.kind === 'bot', left = t.moveLeft != null ? Math.max(0, Math.ceil((t.moveLeft - (performance.now() - t.moveAt)) / 1000)) : null;
     const mine = t === myTable && t.turn === mySide;
@@ -2079,7 +2079,7 @@ let sheetKey = '', sheetH = 0;
 const RULE_PAY = () => `<b>奖励</b>：每局获胜可得一次奖励，金额在开局前确定：第 1 胜 ${fmt(winCap(1))}，逐次增加，第 ${LEVELS()} 胜 ${fmt(winCap(LEVELS()))}。${NETCFG.pay.bonus ? '另有加成：连胜、吃掉对方的车马炮、完成悬赏，均在本局获胜后发放。' : ''}个人上限 ${fmt(PER_HEAD())}。失败或和棋不扣除奖励。奖池发完即结束。`;
 const RULE_GRAB = '<b>抢座</b>：一局结束后座位空出时，桌边的观战者均可抢座，先点者入座。';
 const RULE_ADV = () => `<b>观战</b>：没有座位时可在桌边观战，给轮到的一方提建议：点选棋子和落点，就是建议他这一步这样走；认同别人的建议，点那张卡片上的「同意」。棋手采用了你的建议，你获得 1 个盲盒，记在该棋手名下；该棋手本局获胜后开启，可能获得奖励，也可能未中奖，越接近终局中奖概率越高。须留在本桌直到本局结束，中途离开则盲盒作废。<button class="guidebtn" id="btnGuide">看一遍怎么提建议</button><br>${RULE_GRAB}`;
-const RULE_MORE = () => { const u = UNIT(), v = n => fmt(Math.floor(n * u)); return `<details><summary>详细规则</summary>${NETCFG.pay.bonus ? `<p><b>悬赏</b>：每局开始时抽取 3 条悬赏，先完成的一方获得，该方本局获胜后发放；电脑完成的悬赏作废。完成一条后补充一条新的。★ ${v(3)}，★★ ${v(6)}，★★★ ${v(10)}，★★★★ ${v(20)}。</p><p><b>加成</b>：连胜从第 2 局起每局 +${v(2)}，最多 +${v(8)}；失败或对局未结束即离座，连胜中断。每吃掉对方一个车、马、炮 +${v(1)}。每局加成上限 ${v(ADD_MAX)}。</p>` : ''}'<p><b>盲盒</b>：中奖概率开局约 30%，越接近终局越高，最高 90%；吃子的着法略高，绝杀的着法必中。一局所有盲盒合计最多为该局获胜奖励的 30%，中奖者按盲盒大小分配；随机数由本局公开的洗牌种子计算，对局结束后可复核。离开本桌、离开页面超过 1 分钟、最后 5 步没有提建议，盲盒作废，作废部分留在奖池。</p>'<p><b>对局保障</b>：每局开始时，先从奖池中预留双方本局可得的最高金额；余额不足时不能开始新的一局。</p><p><b>每步限时</b>：每步 ${Math.round((NETCFG.moveMs || 30000) / 1000)} 秒，超时就离开座位。对局中有人离开座位，这局暂停：桌边的人坐下就接着下，刚离开的人也能坐回去${NETCFG.opponent === 'either' ? '，剩下的一方也可以改成和电脑下' : ''}。双方都离开了，本局不计胜负。</p><p><b>收场</b>：临近截止时不再开新局，截止时未下完的对局不计胜负。截止前未领取的奖励由红包站统一发放。</p></details>`; };
+const RULE_MORE = () => { const u = UNIT(), v = n => fmt(Math.floor(n * u)); return `<details><summary>详细规则</summary>${NETCFG.pay.bonus ? `<p><b>悬赏</b>：每局开始时抽取 3 条悬赏，先完成的一方获得，该方本局获胜后发放；电脑完成的悬赏作废。完成一条后补充一条新的。★ ${v(3)}，★★ ${v(6)}，★★★ ${v(10)}，★★★★ ${v(20)}。</p><p><b>加成</b>：连胜从第 2 局起每局 +${v(2)}，最多 +${v(8)}；失败或对局未结束即离座，连胜中断。每吃掉对方一个车、马、炮 +${v(1)}。每局加成上限 ${v(ADD_MAX)}。</p>` : ''}'<p><b>盲盒</b>：中奖概率开局约 30%，越接近终局越高，最高 90%；吃子的着法略高，绝杀的着法必中。一局所有盲盒合计最多为该局获胜奖励的 30%，中奖者按盲盒大小分配；随机数由本局公开的洗牌种子计算，对局结束后可复核。离开本桌、离开页面超过 1 分钟、最后 5 步没有提建议，盲盒作废，作废部分留在奖池。</p>'<p><b>对局保障</b>：每局开始时，先从奖池中预留双方本局可得的最高金额；余额不足时不能开始新的一局。</p><p><b>每步限时</b>：每步 ${Math.round((NETCFG.moveMs || 30000) / 1000)} 秒，超时就离开座位。每局结束后点「再来一局」开始下一局，和真人下时双方都点了才开；${Math.round((NETCFG.moveMs || 30000) / 1000)} 秒内不点就离开座位。对局中有人离开座位，这局暂停：桌边的人坐下就接着下，刚离开的人也能坐回去${NETCFG.opponent === 'either' ? '，剩下的一方也可以改成和电脑下' : ''}。双方都离开了，本局不计胜负。</p><p><b>收场</b>：临近截止时不再开新局，截止时未下完的对局不计胜负。截止前未领取的奖励由红包站统一发放。</p></details>`; };
 const RULE_JQ = '<b>混乱揭棋</b>：除将、帅外的 30 个棋子红黑混合，背面朝上随机摆放。暗子由所在半边的一方走，第一步按所在位置的棋子走法，走后翻开；翻开为哪方的棋子，就归哪方。双方都可以吃任何暗子，吃掉时翻开，是自己的棋子也照样拿掉。吃掉对方的将（帅）即获胜。';
 // 停靠条的内容：状态一行，主按钮，方案为空时的提示，⋯ 里的说明和演示
 const BOX_SVG = '<svg width="15" height="15" viewBox="0 0 56 56" aria-hidden="true"><rect x="8" y="22" width="40" height="29" rx="5" fill="#c8372d"/><rect x="4" y="12" width="48" height="13" rx="4" fill="#e04a3e"/><rect x="4" y="22" width="48" height="3" fill="#f2c14e"/></svg>';
@@ -2096,13 +2096,19 @@ function resultLine(r, me) {
   if (me === l) return { KingCaptured: `你输了：你的${KING[l]}被吃掉`, NoMoves: '你输了：无棋可走', PerpetualCheck: '你输了：长将判负', Resign: '你认输了' }[r.reason] || '你输了';
   return `${sideName(w)}胜` + ({ KingCaptured: `：吃掉了${KING[l]}`, NoMoves: `：${sideName(l)}无棋可走`, PerpetualCheck: `：${sideName(l)}长将判负`, Resign: `：${sideName(l)}认输` }[r.reason] || '');
 }
-// 下完以后接着怎样（服务给的 next）：几秒后开下一局或让座，还是不开、为什么。seated：坐着的人看
-const NEXT_WHY = { ended: '红包已结束', paused: '红包暂停了领取，暂时不开新局', closing: '临近截止，不再开新局', pool: '奖池余额不足，无法开始新的一局', seat: '正在等对手入座' };
-function nextLine(nx, seated) {
-  if (!nx) return '';
-  if (nx.ms != null) { const s = Math.max(1, Math.ceil(nx.ms / 1000)); return nx.grab ? (seated ? `${s} 秒后座位交给观战者` : `${s} 秒后观战者可抢座`) : `${s} 秒后开始下一局`; }
-  const w = NEXT_WHY[nx.why] || '';
-  return nx.why === 'ended' || nx.why === 'closing' ? `${w}，${seated ? '可以离座观战' : '可以继续观战'}` : w;
+// 下完以后接着怎样（服务给的 next，倒数从收到这一桌的消息时算）：让座、等「再来一局」，还是不开、为什么。
+// seated：坐着的人看到几秒后离座；观战的人看到桌上接着会怎样
+const NEXT_WHY = { ended: '红包已结束', paused: '红包暂停了领取，暂时不开新局', closing: '临近截止，不再开新局', pool: '奖池余额不足，无法开始新的一局' };
+const secsLeft = (t, ms) => Math.max(1, Math.ceil((ms - (performance.now() - t.moveAt)) / 1000));
+const myIdx = () => (mySide === 'r' ? 0 : 1);
+function nextLine(t, seated) {
+  const nx = t.view && t.view.next; if (!nx) return '';
+  if (nx.grab) return seated ? `${secsLeft(t, nx.ms)} 秒后座位交给观战者` : `${secsLeft(t, nx.ms)} 秒后观战者可抢座`;
+  if (nx.why) return seated ? `${NEXT_WHY[nx.why]}，${secsLeft(t, nx.leave)} 秒后离座` : NEXT_WHY[nx.why] + (nx.why === 'ended' || nx.why === 'closing' ? '，可以继续观战' : '');
+  if (!seated) return '等棋手选择再来一局或离座';
+  const i = myIdx(), o = t.view.seats && t.view.seats[1 - i], s = secsLeft(t, nx.leave);
+  if (nx.again[i]) return '等对方点「再来一局」';
+  return `${!o ? '对手已离座，' : nx.again[1 - i] ? '对方想再来一局，' : ''}${s} 秒内不点「再来一局」就离座`;
 }
 function sheetState(t) {
   const v = t.view || {}, nm = f => (f ? (f === me ? '你' : f.userData.kind === 'bot' ? '电脑' : f.userData.name) : ''), title = `${t.no} 号桌`, closed = NET.room && NET.room.closed;
@@ -2113,8 +2119,9 @@ function sheetState(t) {
     // 对局中对方离开了：这局暂停，等人坐下接着下，也可以叫电脑
     if (vacantOf(t)) return { title, st: { text: '对方离开了座位，这局暂停', sub: NETCFG.opponent === 'either' ? '有人坐下就接着下，也可以和电脑下' : '有人坐下就接着下' }, actions: bot, hint: '', how: myHow };
     // 开局前对面空着：一直等真人；有电脑的红包随时可以改成和电脑下
-    if (!run && !opp && (!v.result || (v.next && v.next.why === 'seat'))) return { title, st: { text: NETCFG.opponent === 'bot' ? '正在安排电脑对手' : '正在等真人入座', sub: `你执${sideName(mySide)}${NETCFG.opponent === 'either' ? '，也可以和电脑下' : ''}` }, actions: NETCFG.opponent === 'bot' ? [] : bot, hint: '', how: myHow };
-    if (!run && v.result) return { title, st: { text: resultLine(v.result, mySide), sub: nextLine(v.next, true) || `你执${sideName(mySide)}，对手：${opp ? nm(opp) : '等待入座'}` }, actions: [], hint: adv, how: myHow };
+    const nx = v.next, again = !run && v.result && nx && nx.again, iAgain = again && nx.again[myIdx()];
+    if (!run && !opp && (!v.result || iAgain)) return { title, st: { text: NETCFG.opponent === 'bot' ? '正在安排电脑对手' : '正在等真人入座', sub: `你执${sideName(mySide)}${NETCFG.opponent === 'either' ? '，也可以和电脑下' : ''}` }, actions: NETCFG.opponent === 'bot' ? [] : bot, hint: '', how: myHow };
+    if (!run && v.result) return { title, st: { text: resultLine(v.result, mySide), sub: nextLine(t, true) || `你执${sideName(mySide)}，对手：${opp ? nm(opp) : '等待入座'}` }, actions: again && !iAgain ? [['again', '再来一局', 'primary']] : [], hint: adv, how: myHow };
     const text = !run ? '正在开始新的一局' : t.turn === mySide ? '轮到你' : opp && opp.userData.kind === 'human' ? `${nm(opp)} 思考中` : '电脑思考中';
     return { title, st: { text, sub: `你执${sideName(mySide)}，对手：${opp ? nm(opp) : '等待入座'}`, mine: myTurn() }, duel: run ? duelOf(t) : null, actions: [], hint: adv, how: myHow };
   }
@@ -2129,7 +2136,7 @@ function sheetState(t) {
   // 一边有人在等对手：别人可以坐下来下
   if (!running(t) && !grabs && humansSeated === 1 && (!t.redFig || !t.blackFig)) return { title, st: { text: `${nm(t.redFig || t.blackFig)} 正在等待对手`, sub: closed || '入座即开始对局' }, actions: canSit && NETCFG.opponent !== 'bot' ? [['sit', '入座对局', 'primary']] : [], hint: '', how };
   if (grabs) { const g = v.grabs[0]; return { title, st: { text: '换人中', sub: `${sideName(g.side ? 'b' : 'r')}座位空缺，观战者可抢座`, boxes }, actions: [], hint: '', how }; }
-  if (!running(t)) return { title, st: { text: v.result ? resultLine(v.result, null) : '正在开始新的一局', sub: v.result ? nextLine(v.next, false) : '', boxes }, actions: [], hint: '', how };
+  if (!running(t)) return { title, st: { text: v.result ? resultLine(v.result, null) : '正在开始新的一局', sub: v.result ? nextLine(t, false) : '', boxes }, actions: [], hint: '', how };
   const turnFig = figOf(t, t.turn), botTurn = !!turnFig && turnFig.userData.kind === 'bot';
   const vs = `${red} vs ${black}`, turnTxt = botTurn ? '电脑思考中' : `轮到 ${t.turn === 'r' ? red : black}`;
   const hint = botTurn ? `电脑思考中，轮到${sideName(other(t.turn))}后可以提建议` : v.adviceOpen ? `轮到${sideName(t.turn)}。点选棋子和落点，就是建议这一步这样走。` : '';
@@ -2189,6 +2196,7 @@ function act(id) {
   const t = view.table; if (!t) return;
   if (id === 'sit') send({ t: 'sit', table: t.no });
   else if (id === 'bot') send({ t: 'bot' });
+  else if (id === 'again') send({ t: 'again' });
   else if (id === 'grab') { if (grabbing && grabbing.t === t && !grabbing.clicked) { grabbing.clicked = true; send({ t: 'grab', table: t.no, side: grabbing.sd === 'r' ? 0 : 1 }); } }
 }
 // ---------- 行棋方案：看棋的人提的步，合在一起排成一排按钮 ----------
@@ -2353,7 +2361,7 @@ function btyRowSet(r, x) { delete r.dataset.done; r.className = `bchip${x ? ` t$
 // 悬赏那一排：在下的桌有 3 条；换人、还没开局时三条空的在闪（下一局开局再抽）。完成一条换一条
 function renderBounty() {
   // 下完了又不开下一局（截止、暂停、奖池不够）：没有「下一局」可抽，悬赏这一排收起
-  const el = $('bty'), t = view.mode === 'table' ? view.table : null, nx = t && t.view && t.view.next, on = !!t && t.mode !== 'empty' && NETCFG.pay.bonus > 0 && !(nx && nx.why && nx.why !== 'seat');
+  const el = $('bty'), t = view.mode === 'table' ? view.table : null, nx = t && t.view && t.view.next, on = !!t && t.mode !== 'empty' && NETCFG.pay.bonus > 0 && !(nx && nx.why);
   if (isShown(el) !== on) { setShown(el, on, POSE.hang); document.body.classList.toggle('bty-on', on); el._tk = ''; computeFree(); if (on) aimTable(); }
   if (!on) return;
   const b = t.view && running(t) ? t.view.bounties : null, tk = `${t.no}:${b ? t.view.commit : 'wait'}`;

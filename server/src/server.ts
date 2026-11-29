@@ -20,6 +20,7 @@
 //   { t: "voucher" }        再要一张最新的凭证
 //   { t: "rank", on }       打开、关上排行榜（打开时推 { t: "rank", rows, me, total }，变了再推，最多每秒一次）
 //   { t: "resign" }         认输
+//   { t: "again" }          下完以后再来一局（两边都点了才开；每步限时那么久不点就离座）
 //   { t: "advise", table, from, to }   推荐一步（同一步再发一次是取消）
 //   { t: "touch", table, from }        棋手拿起一个子（大家看得到手停在哪；之后推荐这个子的不得盲盒）
 //   { t: "mute", on }       棋手关掉（打开）观战推荐
@@ -339,6 +340,7 @@ export function startServer(opts: ServerOptions = {}) {
         else if (m.t === "move" && m.table && m.from !== undefined && m.to !== undefined) room.move(id, m.table, { from: m.from, to: m.to });
         else if (m.t === "stand") room.stand(id);
         else if (m.t === "bot") room.callBot(id);
+        else if (m.t === "again") room.again(id);
         else if (m.t === "claim") room.claim(id);
         else if (m.t === "voucher") room.resend(id);
         else if (m.t === "resign") room.resign(id);

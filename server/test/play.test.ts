@@ -157,7 +157,7 @@ test("下完让座：桌边的观战者抢；太快的点击不算；刚让座�
   const t = t1();
   t.game!.finish(RED, "Resign");
   (r as any).finish(t);
-  tick(3_000);
+  tick(5_000);
   expect(t.seats[RED]).toBeNull();
   expect(t.grabs.length).toBe(1);
   expect(msgs("c", (x) => x.t === "grab").length).toBe(1);
@@ -185,7 +185,7 @@ test("没人抢：让座的人可以再入座；网络慢的人按往返补齐",
   const t = t1();
   t.game!.finish(RED, "Resign");
   (r as any).finish(t);
-  tick(3_000);
+  tick(5_000);
   // c 网络往返 400 毫秒：0.9 秒到，反应 0.5 秒；d 0.7 秒到，反应 0.7 秒 → c 赢
   r.setRtt("c", 400);
   now += 700;
@@ -197,7 +197,7 @@ test("没人抢：让座的人可以再入座；网络慢的人按往返补齐",
   // 再来一次，没人点：桌子空出来
   t.game!.finish(RED, "Resign");
   (r as any).finish(t);
-  tick(3_000);
+  tick(5_000);
   tick(4_100);
   expect(t.grabs.length).toBe(0);
   expect(t.seats).toEqual([null, null]);
@@ -325,46 +325,77 @@ test("认输：随时可以；人和人下也计胜负，同一对人每局都�
   }
 });
 
-test("下完以后告诉桌边的人：几秒后开下一局或让座；不开就说原因（临近截止、奖池不够、等人入座），原因变了再发一次", () => {
+test("下完以后：先停 5 秒，桌边有能抢座的人就让座；否则等「再来一局」，都点了才开，每步限时那么久不点就离座；不开新局写原因", () => {
   const lastTable = (pid: string) => msgs(pid, (m) => m.t === "table").pop();
   const tables = (pid: string) => msgs(pid, (m) => m.t === "table").length;
-  // 和电脑下：赢了 3 秒后开下一局；桌边来了能抢座的人，到时让座
-  mk({ opponent: "bot", closeAt: now + 2_000 });
+  // 和电脑下：下完等「再来一局」，点了马上开
+  mk({ opponent: "bot" });
   for (const id of ["a", "c"]) r.join(id, id.toUpperCase());
   r.sit("a", 1);
   const t = t1();
   r.resign("a");
   pump();
-  expect(lastTable("a").next).toEqual({ ms: 3_000, grab: false });
-  r.watch("c", 1);
-  expect((r as any).nextOf(t)).toMatchObject({ grab: true });
-  r.players.get("c")!.watching = null;
-  // 3 秒里到了截止前不开新局的时候：再发一次，说临近截止；不开新局，也不重复发
-  tick(2_500);
-  expect(lastTable("a").next).toEqual({ why: "closing" });
-  const n = tables("a");
-  tick(2_000);
-  expect(tables("a")).toBe(n);
+  expect(lastTable("a").next).toEqual({ again: [false, false], leave: 30_000 });
+  tick(3_000);
   expect(t.game!.outcome).not.toBeNull();
+  // 桌边来了能抢座的人：5 秒时让座
+  r.watch("c", 1);
+  expect((r as any).nextOf(t)).toEqual({ grab: true, ms: 2_000 });
+  r.players.get("c")!.watching = null;
+  r.again("a");
+  pump();
+  expect(t.game!.outcome).toBeNull();
+  expect(t.game!.moves.length).toBe(0);
+  // 不点：30 秒后离座，桌子空出来
+  r.resign("a");
+  tick(29_000);
+  expect(t.seats[RED]).not.toBeNull();
+  tick(1_000);
+  expect(t.seats).toEqual([null, null]);
+  expect(msgs("a", (m) => m.kind === "left").pop().text).toBe("下完后 30 秒没有点「再来一局」，已离座");
+  // 临近截止：下完以后推一次原因，「再来一局」点不了，到时离座
+  mk({ opponent: "bot", closeAt: now + 2_000 });
+  r.join("a", "A");
+  r.sit("a", 1);
+  r.resign("a");
+  pump();
+  tick(2_500);
+  expect(lastTable("a").next).toEqual({ why: "closing", leave: 27_500 });
+  const n = tables("a");
+  tick(1_000);
+  expect(tables("a")).toBe(n);
+  r.again("a");
+  pump();
+  expect(lastErr("a")).toBe("临近截止，不再开新局，可以继续观战");
+  tick(27_000);
+  expect(t1().seats).toEqual([null, null]);
   // 奖池不够开下一局
   mk({ opponent: "bot" });
   r.join("a", "A");
   r.sit("a", 1);
   r.resign("a");
   r.paid = r.cfg.pool;
-  tick(3_100);
+  pump();
+  expect((r as any).nextOf(t1())).toMatchObject({ why: "pool" });
+  r.again("a");
+  pump();
   expect(lastErr("a")).toBe("奖池余额不足，无法开始新的一局");
-  expect(lastTable("a").next).toEqual({ why: "pool" });
-  // 人和人下：下完对手离座走开，剩下的人等人入座
+  // 人和人下：一边点了等另一边；另一边不点到时离座，点了的人留着等新对手，有人坐下就开
   mk({ opponent: "human" });
-  for (const id of ["a", "b"]) r.join(id, id.toUpperCase());
+  for (const id of ["a", "b", "c"]) r.join(id, id.toUpperCase());
   r.sit("a", 1);
   r.sit("b", 1);
   r.resign("b");
-  r.stand("b");
-  r.players.get("b")!.watching = null;
-  tick(3_100);
-  expect(lastTable("a").next).toEqual({ why: "seat" });
+  r.again("a");
+  pump();
+  expect(lastTable("b").next).toEqual({ again: [true, false], leave: 30_000 });
+  tick(30_000);
+  expect((t1().seats[RED] as any).id).toBe("a");
+  expect(t1().seats[BLACK]).toBeNull();
+  expect(lastTable("a").result).not.toBeNull();
+  r.sit("c", 1);
+  expect(t1().game!.outcome).toBeNull();
+  expect((t1().seats[BLACK] as any).id).toBe("c");
 });
 
 test("表情：每 3 秒一条；同一条 10 秒内最多 3 次；不认识的不发", () => {
