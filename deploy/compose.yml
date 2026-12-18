@@ -1,0 +1,44 @@
+# 混乱揭棋：一台机器上跑两份服务，Stage 和正式。只要正式的话，删掉 jieqi-staging 那一段。
+# 服务只绑本机 127.0.0.1，前面接一个能转 WebSocket 的反向代理或隧道，把网页的域名转进来。
+#
+# 在仓库根目录构建镜像：docker build -t jieqi .
+# 这个目录里要自己准备的文件（不进仓库）：staging.env、production.env（从 .example 复制）。
+# secrets/ 里的签名钥匙第一次启动时由服务生成，私钥只留在服务器上，两份服务共用一把；存档在 data-staging/、data-production/。
+#
+#   docker compose up -d                          # 只起 Stage
+#   docker compose --profile production up -d     # Stage 和正式
+#
+# 判定器：服务启动后取 <网页>/judge/judge.js 和 tests.json（公钥、网页地址都换好了），发布到对应的红包站，
+# 判定器编号写进 JUDGE_ID，再 up -d 一次。
+name: jieqi
+
+x-jieqi: &jieqi
+  image: ${IMAGE:-jieqi}:${TAG:-latest}
+  restart: unless-stopped
+  stop_grace_period: 20s
+
+services:
+  jieqi-staging:
+    <<: *jieqi
+    env_file: staging.env
+    environment:
+      DB: /data/jieqi.sqlite
+      ENGINES: "1"
+    volumes:
+      - ./data-staging:/data
+      - ./secrets:/secrets
+    ports:
+      - "127.0.0.1:${STAGING_PORT:-8790}:8790"
+
+  jieqi:
+    <<: *jieqi
+    env_file: production.env
+    environment:
+      DB: /data/jieqi.sqlite
+      ENGINES: "3"
+    volumes:
+      - ./data-production:/data
+      - ./secrets:/secrets
+    ports:
+      - "127.0.0.1:${PRODUCTION_PORT:-8791}:8790"
+    profiles: [production]
